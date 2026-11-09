@@ -139,9 +139,11 @@ def evaluate(db: Session, req: JudgeRequest) -> Evaluation:
         cited, dropped = resolve_evidence_ids(o.condition_key, req.evidences)
         if dropped:
             warnings.append(f"[{o.issue.value}] 2번 근거 목록에 없어 인용하지 않은 조문: {', '.join(dropped)}")
-        per_issue.append(
-            PerIssueVerdict(issue=o.issue, verdict=o.verdict, internal=o.internal, reason=o.reason, evidence_ids=cited)
-        )
+        # 특례(만 14세 미만 등) 검토는 쟁점 판정이 아니라 전체 보류 사유 → per_issue에는 넣지 않고 조치·missing에만 반영
+        if not o.condition_key.startswith("special."):
+            per_issue.append(
+                PerIssueVerdict(issue=o.issue, verdict=o.verdict, internal=o.internal, reason=o.reason, evidence_ids=cited)
+            )
         missing.extend(m for m in o.missing if m not in missing)
         branches.extend(o.branches)
         warnings.extend(o.warnings)
