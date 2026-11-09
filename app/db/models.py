@@ -1,0 +1,122 @@
+"""사내 데이터 테이블 (가상 커머스 기업 D).
+
+| 테이블 | 내용 |
+| --- | --- |
+| vendors | 수탁사 (고객센터·배송·문자·결제) |
+| vendor_contracts | 위탁 계약 조건 (재위탁, 국외 이전, AI 학습) |
+| subcontractors | 재수탁 현황 |
+| partners | 입점 판매자 (제공 항목·동의받은 제공 목적) |
+| policy_disclosures | 처리방침 공개 현황 (수탁자·재수탁자·제공받는 자) |
+| consents | 고객 동의 현황 (수집 경로별) |
+| judgment_logs | 판정 이력 |
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from typing import Optional
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .base import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Vendor(Base):
+    __tablename__ = "vendors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    service: Mapped[str] = mapped_column(String(50), comment="위탁 업무: 고객센터·배송·문자 발송·결제")
+    data_items: Mapped[list] = mapped_column(JSON, default=list, comment="처리 항목")
+    storage_location: Mapped[str] = mapped_column(String(10), comment="국내 / 해외")
+    status: Mapped[str] = mapped_column(String(20), default="등록", comment="등록 / 미등록(검토 중) / 종료")
+    contract_start: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    contract_end: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
+    contract: Mapped[Optional["VendorContract"]] = relationship(back_populates="vendor", uselist=False)
+    subcontractors: Mapped[list["Subcontractor"]] = relationship(back_populates="vendor")
+
+
+class VendorContract(Base):
+    __tablename__ = "vendor_contracts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), unique=True)
+    re_entrustment: Mapped[str] = mapped_column(
+        String(30), comment="재위탁 조건: 허용 / 사전 서면 동의 / 금지"
+    )
+    overseas_transfer_allowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    ai_training_allowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    clause_ref: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, comment="계약서 조항 번호")
+
+    vendor: Mapped["Vendor"] = relationship(back_populates="contract")
+
+
+class Subcontractor(Base):
+    __tablename__ = "subcontractors"
+    __table_args__ = (UniqueConstraint("vendor_id", "name", name="uq_subcontractor_vendor_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor_id: Mapped[int] = mapped_column(ForeignKey("vendors.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100), index=True, comment="재수탁 업체명")
+    service: Mapped[str] = mapped_column(String(100), comment="재위탁 업무")
+    storage_location: Mapped[str] = mapped_column(String(10), comment="국내 / 해외")
+    consented_at: Mapped[Optional[date]] = mapped_column(
+        Date, nullable=True, comment="위탁자(D사) 동의일. None이면 동의 전(요청 중)"
+    )
+
+    vendor: Mapped["Vendor"] = relationship(back_populates="subcontractors")
+
+
+class Partner(Base):
+    __tablename__ = "partners"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    provided_items: Mapped[list] = mapped_column(JSON, default=list, comment="제공 항목")
+    provision_purposes: Mapped[list] = mapped_column(JSON, default=list, comment="동의받은 제공 목적")
+    status: Mapped[str] = mapped_column(String(20), default="입점")
+
+
+class PolicyDisclosure(Base):
+    __tablename__ = "policy_disclosures"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entity_name: Mapped[str] = mapped_column(String(100), index=True)
+    role: Mapped[str] = mapped_column(String(20), comment="수탁자 / 재수탁자 / 제공받는 자")
+    description: Mapped[str] = mapped_column(Text, comment="위탁 업무 또는 제공 목적")
+    items: Mapped[list] = mapped_column(JSON, default=list, comment="공개된 처리 항목")
+    revised_at: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
+
+class Consent(Base):
+    __tablename__ = "consents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_channel: Mapped[str] = mapped_column(String(50), unique=True, comment="회원가입 / 비회원 주문 등")
+    marketing_consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    marketing_channels: Mapped[list] = mapped_column(JSON, default=list, comment="수신 동의 채널: 문자, 이메일, 앱 푸시")
+    third_party_purposes: Mapped[list] = mapped_column(JSON, default=list, comment="제3자 제공 동의 목적")
+    customer_count: Mapped[int] = mapped_column(Integer, default=0, comment="해당 경로 고객 수(가상)")
+    consented_since: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+
+
+class JudgmentLog(Base):
+    __tablename__ = "judgment_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(100), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    slots: Mapped[dict] = mapped_column(JSON, default=dict)
+    classification: Mapped[dict] = mapped_column(JSON, default=dict)
+    lookups: Mapped[list] = mapped_column(JSON, default=list)
+    response_type: Mapped[str] = mapped_column(String(20), comment="result / need_info")
+    verdict: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, index=True)
+    per_issue: Mapped[list] = mapped_column(JSON, default=list)
+    response: Mapped[dict] = mapped_column(JSON, default=dict)
+    internal_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
