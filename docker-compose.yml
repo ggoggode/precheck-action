@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: precheck
+      POSTGRES_PASSWORD: precheck
+      POSTGRES_DB: precheck
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U precheck -d precheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://precheck:precheck@db:5432/precheck
+      DB_SCHEMA: internal          # 1번 pgvector와 같은 DB를 쓸 때 사내 데이터 스키마 분리
+      INTERNAL_ENABLED: "true"
+      LLM_POLISH_ENABLED: ${LLM_POLISH_ENABLED:-false}
+      LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SEED_ON_START: ${SEED_ON_START:-true}
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:

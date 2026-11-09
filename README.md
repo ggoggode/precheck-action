@@ -3,26 +3,112 @@
 1번(처리 유형 판정)과 2번(조건 슬롯·근거)을 받아 **가상 커머스 기업 D**의 사내 현황(수탁사 계약, 재수탁 현황, 입점 판매자, 처리방침 공개, 고객 동의)과 대조하고,
 담당자가 바로 쓸 수 있는 **최종 판정 / 조치 체크리스트 / 회신문 3종**을 만든다.
 
-## 실행
+> 1번은 "법적으로 무슨 유형이고 어떤 조문이 걸리는가"까지, 3번은 "우리 회사에선 결국 되는가, 뭘 해야 하는가"를 담당
+
+## 빠른 시작 (로컬, SQLite)
 
 ```bash
-python -m venv .venv && .venv/Scripts/activate      # Windows
+python -m venv .venv && .venv/Scripts/activate      # Windows (macOS/Linux: source .venv/bin/activate)
 pip install -e ".[dev]"
 cp .env.example .env
 python -m app.db.seed                                 # 테이블 생성 + 가상 사내 데이터 입력
 uvicorn app.api.main:app --reload                     # http://localhost:8000/docs
-pytest
+pytest                                                # 44개 테스트
+python -m evals.run_eval                              # 사내 맞춤 평가 16문항
 ```
+
+## Docker (PostgreSQL)
+
+```bash
+docker compose up --build                             # db(PostgreSQL 16) + api(:8000), 시작 시 alembic upgrade + 시드
+```
+
+AWS에서는 같은 이미지를 ECS/EC2에 올리고 `DATABASE_URL`만 RDS로 바꾸면 된다. 1번 pgvector와 같은 DB를 쓸 때는 `DB_SCHEMA=internal`로 사내 데이터 스키마를 분리한다.
 
 ## 구조
 
 | 경로 | 역할 |
 | --- | --- |
 | `app/schemas/` | 세 파트가 공유하는 Pydantic 모델 (슬롯, classification, 근거, result/need_info) |
-| `app/db/` | SQLAlchemy 모델, 세션, 가상 사내 데이터 시드 |
-| `app/lookup/` | 사내 조회 함수 6종, 쟁점→조회 룰 매핑, Tool Calling용 도구 정의 |
-| `app/judgment/` | 쟁점별 룰, 판정 결합(불가 > 판단 불가 > 조건부 가능 > 가능), need_info |
-| `app/actions/` | 조치 템플릿, 문서 3종 생성 + 생성 후 검증, 선택적 LLM 문장 다듬기 |
+| `app/db/` | SQLAlchemy 모델 7종, 세션, 가상 사내 데이터 시드 (`alembic/`에 마이그레이션) |
+| `app/lookup/` | 사내 조회 함수 6종, 쟁점→조회 룰 매핑, Tool Calling용 도구 정의·디스패처 |
+| `app/judgment/` | 쟁점별 룰, 판정 결합(불가 > 판단 불가 > 조건부 가능 > 가능), need_info·갈래별 결론, 근거 대조 |
+| `app/actions/` | 조치 템플릿(쟁점×사내 조건), 문서 3종 생성 + 생성 후 검증, 선택적 LLM 문장 다듬기 |
+| `app/service.py` | 진입점 `judge(db, request)` → `JudgeResult` 또는 `NeedInfo` |
 | `app/history/` | 판정 이력 저장, 쟁점 유형별 집계 |
-| `app/api/` | FastAPI 엔드포인트 (`/judge`, `/history`, `/stats`, `/internal/*`, `/tools/*`) |
-| `evals/` | 사내 맞춤 평가 (업체 A·B·C 변형, 동의 그룹 변형, 연동 on/off 비교) |
+| `app/api/` | FastAPI (`/judge`, `/history`, `/stats/issues`, `/internal/*`, `/tools/*`) |
+| `app/demo_scenarios.py` | 대표 시나리오 ①②③ 입력 빌더 (테스트·평가·데모 공용) |
+| `evals/` | 사내 맞춤 평가 (계약 3종·동의 그룹 변형, 7개 지표, 연동 on/off 비교) |
+
+## 흐름
+
+```
+JudgeRequest(slots, classification, evidences)
+  → 역할·출처 사전 점검 (안 맞으면 need_info)
+  → 룰 매핑으로 사내 조회 (issues[]/risk_factors[] → get_vendor_contract, get_consent_status …)
+  → 쟁점별 룰 → 업체·판매자 미등록이면 need_info
+  → 가장 엄격한 판정으로 결합 (+ insufficient/특례 → 판단 불가 + 갈래별 결론)
+  → 조치 템플릿 펼치기 (항목마다 근거 chunk_id, 2번 근거 목록에 없는 조문은 제외)
+  → 문서 3종 생성 → (LLM 문장 다듬기) → 결론·근거 검증, 실패 시 템플릿 원문
+  → judgment_logs 저장
+```
+
+## 다른 파트와 주고받는 것
+
+| 방향 | 내용 | 모델 |
+| --- | --- | --- |
+| 2번 → 3번 | 슬롯 (우리 역할, 정보 출처, 상대방, 이용 목적, 정보 항목, 학습·보관, 수집 경로) | `app.schemas.Slots` |
+| 1번 → 3번 | `issues[]`, `risk_factors[]`, `obligations`, `insufficient[]` | `app.schemas.Classification` |
+| 2번 → 3번 | 근거 + 구속력(의무/권고/참고) + 시점 경고 | `app.schemas.EvidenceWithLabel` |
+| 3번 → 2번 | `result` (최종 판정) 또는 `need_info` (되묻기) | `app.schemas.JudgeResponse` |
+| 2번 Tool 노드 → 3번 | `GET /tools/definitions`, `POST /tools/call` | Anthropic tool 형식 |
+
+### 요청 예시 (시나리오 ①, 업체 B)
+
+```bash
+curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
+  "session_id": "demo",
+  "question": "고객센터 위탁 업체가 상담 내용을 외부 AI 요약 솔루션에 넣겠다고 재위탁 동의를 요청했어요. 승인해도 되나요?",
+  "slots": {"our_role": "위탁자", "data_source": "자체 고객", "counterparty": "수탁사의 하위 업체",
+            "counterparty_name": "B고객센터", "sub_vendor_name": "베타AI", "purpose": "업무 대행",
+            "purpose_detail": "상담 내용 요약", "data_items": ["상담 녹취", "주문 정보"],
+            "ai_training": "안 함", "storage_location": "국내"},
+  "classification": {"issues": ["재위탁"], "risk_factors": ["AI 활용"]},
+  "evidences": [{"chunk_id": "PIPA-26-6", "title": "제26조 ⑥", "binding": "의무"},
+                {"chunk_id": "PIPA-26-4", "binding": "의무"}, {"chunk_id": "PIPA-26-2", "binding": "의무"}]
+}'
+```
+
+같은 요청에서 `counterparty_name`만 A고객센터 / B고객센터 / C고객센터로 바꾸면 **가능 / 조건부 가능 / 불가**로 판정이 바뀐다 (`tests/test_api.py::test_judge_abc_comparison_and_history`).
+
+## 설정 (.env)
+
+| 변수 | 기본 | 설명 |
+| --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///./precheck.sqlite3` | PostgreSQL: `postgresql+psycopg://user:pw@host:5432/db` |
+| `DB_SCHEMA` | `internal` | PostgreSQL에서 사내 데이터 스키마 |
+| `INTERNAL_ENABLED` | `true` | 사내 현황 연동 on/off (요청별 `internal_enabled`로 재정의 가능) |
+| `LLM_POLISH_ENABLED` | `false` | 문서 문장 LLM 다듬기. `pip install -e ".[llm]"` + Anthropic 자격 증명 필요 |
+| `LLM_MODEL` | `claude-opus-5-5` | 다듬기 모델 |
+
+## 평가 (`python -m evals.run_eval`)
+
+| 지표 | 현재 (초안 16문항) |
+| --- | --- |
+| 사내 맞춤 판정 일치율 | 13/13 |
+| 쟁점별 판정 정확도 | 20/20 |
+| 조회 정확도 | 16/16 |
+| 조치 누락률 / 과잉률 | 0/17 / 0/33 |
+| 문서 일관성 | 27/27 |
+| 판단 보류 정확도 | 6/6 |
+| 비교 실험: 연동 off 판정 일치율 | 7/13 (A·B·C 차이가 사라짐) |
+
+※ 평가 문항은 사내 데이터를 만들지 않은 팀원이 작성하는 것이 원칙. `evals/cases.py`는 형식·기준선 초안.
+
+## 아직 정해야 할 것
+
+- [ ] 근거 `chunk_id` 실제 값 (현재 `PIPA-26-6` 같은 형식 예시) — 1번 지식베이스 기준으로 `app/judgment/evidence.py` 갱신
+- [ ] 슬롯 이름·허용 값(`app/schemas/common.py`)을 1·2번과 공통 패키지로 공유
+- [ ] 2번 `messages` 응답에 `result` 타입 추가, `need_info.question`으로 되묻기 흐름 연결
+- [ ] 재위탁 "계약상 허용"을 위탁자 동의로 볼 수 있는지 1번 근거로 확인 (`re_entrustment.allowed` 룰)
+- [ ] 처리방침 원본으로 쓸 커머스 기업 선정 후 `app/db/seed.py` 공개 현황 교체
