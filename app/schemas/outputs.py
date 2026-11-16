@@ -35,22 +35,25 @@ class Documents(BaseModel):
     policy_revision: Optional[str] = Field(default=None, description="처리방침 개정 문구")
 
 
-class JudgeResult(BaseModel):
-    type: Literal["result"] = "result"
-    verdict: Verdict
-    per_issue: list[PerIssueVerdict]
-    actions: list[Action]
-    documents: Documents = Field(default_factory=Documents)
-    lookups: list[LookupRecord] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-
-
 class Branch(BaseModel):
     """판단 불가 시 갈래별 결론. 예: 보관 위치가 국내라면 조건부 가능, 해외라면 불가."""
 
     condition: str
     verdict: Verdict
     note: str = ""
+
+
+class JudgeResult(BaseModel):
+    type: Literal["result"] = "result"
+    verdict: Verdict
+    per_issue: list[PerIssueVerdict]
+    actions: list[Action]
+    documents: Documents = Field(default_factory=Documents)
+    missing: list[str] = Field(default_factory=list, description="판단 불가일 때 확인 필요 항목")
+    branches: list[Branch] = Field(default_factory=list, description="판단 불가일 때 갈래별 결론")
+    lookups: list[LookupRecord] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    internal_enabled: bool = True
 
 
 class NeedInfo(BaseModel):
