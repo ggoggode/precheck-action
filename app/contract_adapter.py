@@ -1,0 +1,408 @@
+"""팀 API 명세서 형식 → 3번 내부 형식 변환, 그리고 /review 진입점.
+
+내부 판정 로직(app/judgment, app/actions)은 한글 값과 'PIPA-26-6' 형식의 근거 키를 그대로 쓴다.
+이 모듈이 입구에서 명세서 형식을 내부 형식으로 바꾸고, 출구에서 근거 아이디를 실제 chunk_id로 되돌린다.
+
+아직 확정되지 않아 임시로 둔 것 (README '다른 파트에 확인할 것' 참고):
+- 확장 슬롯 이름 (counterparty_name 등)            → 2번과 확정
+- risk_factor 코드 목록 (RISK_CODES)                → 1번에게 전체 목록 받기
+- article_key 표기 규칙 ('제28조의8', 정보통신망법)  → 1번과 확정
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from app.actions import NoopPolisher, Polisher
+from app.actions.documents import EVIDENCE_ID_RE
+from app.config import get_settings
+from app.judgment import evidence as evidence_keys
+from app.schemas import (
+    AiTraining,
+    Binding,
+    Branch,
+    Classification,
+    CounterpartyType,
+    DataSource,
+    EvidenceWithLabel,
+    Issue,
+    JudgeRequest,
+    JudgeResult,
+    NeedInfo,
+    OurRole,
+    RiskFactor,
+    Slots,
+    StorageLocation,
+    UsagePurpose,
+    Verdict,
+)
+from app.schemas.contract import ReviewRequest, SpecEvidence, SpecIssue, SpecSlots
+from app.service import judge
+
+# ---------------- 코드 표 ----------------
+ISSUE_TYPES: dict[str, Issue] = {
+    "entrust": Issue.ENTRUSTMENT,
+    "re_entrust": Issue.RE_ENTRUSTMENT,
+    "provide": Issue.THIRD_PARTY,
+    "cross_border": Issue.OVERSEAS_TRANSFER,
+    "ad_message": Issue.MARKETING,
+    "extra_purpose": Issue.PURPOSE_DEVIATION,
+}
+# 사내 룰이 없는 처리 유형. 경고만 남기고 판정에서 제외한다.
+ISSUE_TYPES_NO_RULE = {"collect_use"}
+
+# 임시: 1번 risk_factor 코드 전체 목록을 받으면 교체한다. 모르는 코드는 경고만 남긴다.
+RISK_CODES: dict[str, RiskFactor] = {
+    "ai_use": RiskFactor.AI_USE,
+    "ai_training": RiskFactor.AI_TRAINING,
+    "foreign_storage": RiskFactor.OVERSEAS_STORAGE,
+    "overseas_storage": RiskFactor.OVERSEAS_STORAGE,
+    "minor_under_14": RiskFactor.MINOR_UNDER_14,
+    "special_sector": RiskFactor.SPECIAL_SECTOR,
+    "sensitive_info": RiskFactor.SENSITIVE_INFO,
+}
+# 사내 조회로 직접 확인하므로 따로 반영하지 않는 코드
+RISK_CODES_IGNORED = {"no_ad_consent"}
+
+BINDINGS: dict[str, Binding] = {
+    "mandatory": Binding.MANDATORY,
+    "recommended": Binding.RECOMMENDED,
+    "reference": Binding.REFERENCE,
+    "cert_req": Binding.CERT_REQ,
+    "internal": Binding.INTERNAL,
+}
+
+DATA_ORIGIN = {"our_member": DataSource.OWN_CUSTOMER, "third_party": DataSource.CLIENT_COMPANY}
+ROLE_BY_ORIGIN = {"our_member": OurRole.CONTROLLER, "third_party": OurRole.PROCESSOR}
+COUNTERPARTY_USE = {"delegated_only": UsagePurpose.ON_BEHALF, "own_use": UsagePurpose.OWN_PURPOSE}
+RELATION = {
+    "vendor": CounterpartyType.VENDOR,
+    "sub_vendor": CounterpartyType.SUB_VENDOR,
+    "seller": CounterpartyType.PARTNER,
+    "third_party": CounterpartyType.THIRD_PARTY,
+}
+STORAGE_LOCATION = {"domestic": StorageLocation.DOMESTIC, "foreign": StorageLocation.OVERSEAS}
+AI_TRAINING = {"yes": AiTraining.YES, "no": AiTraining.NO}
+# 합쳐진 storage 슬롯 → (보관 위치, AI 학습)
+STORAGE_COMBINED = {
+    "domestic_no_train": (StorageLocation.DOMESTIC, AiTraining.NO),
+    "foreign": (StorageLocation.OVERSEAS, AiTraining.UNKNOWN),
+    "ai_training": (StorageLocation.UNKNOWN, AiTraining.YES),
+}
+# purpose 코드 → 요청 목적 문장. service는 범위가 넓어 동의받은 제공 목적과 비교할 수 없으므로 비워 둔다.
+PURPOSE_LABEL = {"marketing": "마케팅", "event": "이벤트", "analytics": "분석", "legal": "법령 의무"}
+DATA_ITEM_LABEL = {
+    "general": "일반 개인정보",
+    "sensitive": "민감정보",
+    "unique_id": "고유식별정보",
+    "financial": "결제·신용정보",
+}
+
+SLOT_LABEL = {
+    "data_origin": "정보 출처",
+    "counterparty": "상대방",
+    "counterparty_use": "상대방 용도",
+    "purpose": "목적",
+    "data_items": "정보 항목",
+    "storage": "보관·학습",
+    "storage_location": "보관 위치",
+    "ai_training": "AI 학습",
+    "counterparty_relation": "상대방과의 관계",
+}
+VALUE_LABEL = {
+    "our_member": "우리 회원 정보",
+    "third_party": "타사에서 받은 정보",
+    "domestic_vendor": "국내 업체",
+    "foreign_vendor": "해외 업체",
+    "internal_dept": "사내 부서",
+    "delegated_only": "맡긴 일만 함",
+    "own_use": "자기 용도로도 씀",
+    "domestic_no_train": "국내 보관·학습 안 함",
+    "foreign": "해외 보관",
+    "ai_training": "AI 학습",
+    "domestic": "국내",
+    "yes": "함",
+    "no": "안 함",
+}
+# 내부 슬롯 이름 → 2번이 되물을 때 쓰는 슬롯 이름
+MISSING_NAME = {"our_role": "data_origin", "data_source": "data_origin", "issues": "issue_type"}
+
+_TEMPLATE_KEYS: list[str] = sorted(
+    {v for k, v in vars(evidence_keys).items() if k.startswith(("PIPA_", "ICNA_")) and isinstance(v, str)},
+    key=len,
+    reverse=True,
+)
+_LAW_PREFIX = {"pipa": "PIPA", "network": "ICNA"}
+
+
+def _code(value: Optional[str]) -> Optional[str]:
+    """null·빈 값·unknown을 모두 '값 없음'으로 본다."""
+    if value is None:
+        return None
+    v = value.strip().lower()
+    return None if v in ("", "unknown", "null") else v
+
+
+# ---------------- 근거 ----------------
+def internal_key(ev: SpecEvidence) -> Optional[str]:
+    """조문 키를 내부 형식으로 바꾼다. 'PIPA:26:6' / 'PIPA:26:6@v2023-09-15' / 'PIPA-26-6' → 'PIPA-26-6'."""
+    raw = ev.article_key or ev.chunk_id.split("@")[0]
+    parts = [p for p in re.split(r"[:\-_의\s]+", raw.strip()) if p]
+    if len(parts) < 2 or not all(p.isdigit() for p in parts[1:]):
+        return None  # 안내서·사례처럼 조문 구조가 없는 근거
+    prefix = parts[0].upper()
+    if (ev.source_type or "law") == "law" and (ev.law_area or "").lower() in _LAW_PREFIX:
+        prefix = _LAW_PREFIX[ev.law_area.lower()]
+    return "-".join([prefix, *parts[1:]])
+
+
+def _template_key_for(key: Optional[str]) -> Optional[str]:
+    """조치 템플릿이 쓰는 조문 키 중 이 근거가 해당하는 것. 같은 항이거나 그 항 아래의 호이면 해당한다."""
+    if not key:
+        return None
+    for t in _TEMPLATE_KEYS:  # 긴 키부터 봐서 'PIPA-28-8-1'이 'PIPA-28'류보다 먼저 맞게 한다
+        if key == t or key.startswith(t + "-"):
+            return t
+    return None
+
+
+def convert_evidences(evidences: list[SpecEvidence]) -> tuple[list[EvidenceWithLabel], dict[str, str], list[str]]:
+    """반환: (내부 근거 목록, 내부 키 → 실제 chunk_id, 경고)."""
+    out: list[EvidenceWithLabel] = []
+    id_map: dict[str, str] = {}
+    warnings: list[str] = []
+    for ev in evidences:
+        status = _code(ev.status)
+        if not ev.is_valid or status in ("repealed", "superseded"):
+            warnings.append(f"유효하지 않은 근거라 인용에서 제외: {ev.chunk_id} ({status or 'is_valid=false'})")
+            continue
+        tkey = _template_key_for(internal_key(ev))
+        internal_id = tkey if (tkey and tkey not in id_map) else ev.chunk_id
+        if internal_id == tkey:
+            id_map[tkey] = ev.chunk_id
+        binding = BINDINGS.get(_code(ev.binding) or "")
+        if binding is None:
+            if ev.binding:
+                warnings.append(f"알 수 없는 구속력 라벨 '{ev.binding}' → 참고로 처리: {ev.chunk_id}")
+            binding = Binding.REFERENCE
+        title = " ".join(x for x in (ev.source_title, ev.article) if x) or None
+        out.append(
+            EvidenceWithLabel(
+                chunk_id=internal_id,
+                title=title,
+                text=ev.text or "",
+                binding=binding,
+                timing_warning="; ".join(ev.warnings) or None,
+            )
+        )
+    return out, id_map, warnings
+
+
+# ---------------- 슬롯 ----------------
+def _infer_relation(issues: list[Issue]) -> CounterpartyType:
+    """관계 슬롯이 없을 때 1번 처리 유형으로 추정한다."""
+    if Issue.RE_ENTRUSTMENT in issues:
+        return CounterpartyType.SUB_VENDOR
+    if Issue.ENTRUSTMENT in issues or Issue.MARKETING in issues:
+        return CounterpartyType.VENDOR
+    if Issue.THIRD_PARTY in issues:
+        return CounterpartyType.PARTNER
+    return CounterpartyType.UNKNOWN
+
+
+def convert_slots(s: SpecSlots, issues: list[Issue]) -> Slots:
+    origin = _code(s.data_origin)
+    storage, training = STORAGE_COMBINED.get(_code(s.storage) or "", (StorageLocation.UNKNOWN, AiTraining.UNKNOWN))
+    # 따로 받은 값이 있으면 합쳐진 storage보다 우선한다
+    if _code(s.storage_location):
+        storage = STORAGE_LOCATION.get(_code(s.storage_location), storage)
+    if _code(s.ai_training):
+        training = AI_TRAINING.get(_code(s.ai_training), training)
+
+    relation = RELATION.get(_code(s.counterparty_relation) or "") or _infer_relation(issues)
+
+    items = s.data_items if isinstance(s.data_items, list) else ([s.data_items] if s.data_items else [])
+    data_items = [DATA_ITEM_LABEL.get(i.strip().lower(), i) for i in items if _code(i)]
+
+    detail = (s.purpose_detail or "").strip() or PURPOSE_LABEL.get(_code(s.purpose) or "")
+
+    return Slots(
+        our_role=ROLE_BY_ORIGIN.get(origin or "", OurRole.UNKNOWN),
+        data_source=DATA_ORIGIN.get(origin or "", DataSource.UNKNOWN),
+        counterparty=relation,
+        counterparty_name=(s.counterparty_name or "").strip() or None,
+        sub_vendor_name=(s.sub_vendor_name or "").strip() or None,
+        purpose=COUNTERPARTY_USE.get(_code(s.counterparty_use) or "", UsagePurpose.UNKNOWN),
+        purpose_detail=detail or None,
+        data_items=data_items,
+        ai_training=training,
+        storage_location=storage,
+        collection_channel=(s.collection_channel or "").strip() or None,
+    )
+
+
+# ---------------- 전체 변환 ----------------
+@dataclass
+class Converted:
+    request: JudgeRequest
+    id_map: dict[str, str] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    undetermined: list[SpecIssue] = field(default_factory=list)  # type이 null이고 branches가 있는 쟁점
+
+
+def _describe_if(cond: dict) -> str:
+    parts = [f"{SLOT_LABEL.get(k, k)}: {VALUE_LABEL.get(str(v), v)}" for k, v in cond.items()]
+    return ", ".join(parts) or "조건 미상"
+
+
+def convert(spec: ReviewRequest) -> Converted:
+    cls = spec.classify_result
+    warnings: list[str] = []
+    issues: list[Issue] = []
+    undetermined: list[SpecIssue] = []
+    insufficient: list[str] = []
+
+    for it in cls.issues:
+        code = _code(it.type)
+        if code is None:
+            if it.branches:
+                undetermined.append(it)
+                kinds = " / ".join(
+                    ISSUE_TYPES[b.type].value if b.type in ISSUE_TYPES else str(b.type) for b in it.branches
+                )
+                insufficient.append(f"처리 유형 미확정 ({kinds})")
+            else:
+                insufficient.append("처리 유형 미확정")
+        elif code in ISSUE_TYPES:
+            if ISSUE_TYPES[code] not in issues:
+                issues.append(ISSUE_TYPES[code])
+        elif code in ISSUE_TYPES_NO_RULE:
+            warnings.append(f"처리 유형 '{code}'은(는) 사내 판정 룰이 없어 제외했다.")
+        else:
+            warnings.append(f"알 수 없는 처리 유형 '{it.type}'을(를) 제외했다.")
+
+    risks: list[RiskFactor] = []
+    for r in cls.risk_factors:
+        code = (r or "").strip().lower()
+        if code in RISK_CODES:
+            if RISK_CODES[code] not in risks:
+                risks.append(RISK_CODES[code])
+        elif code not in RISK_CODES_IGNORED:
+            warnings.append(f"알 수 없는 risk_factor 코드 '{r}'을(를) 반영하지 않았다.")
+
+    for item in cls.insufficient:
+        if isinstance(item, str):
+            insufficient.append(item)
+        else:
+            insufficient.append(f"{item.topic or '쟁점'} ({item.reason or '근거 부족'})")
+
+    evidences, id_map, ev_warnings = convert_evidences(spec.evidences)
+    warnings.extend(ev_warnings)
+
+    request = JudgeRequest(
+        session_id=spec.session_id,
+        question=spec.question,
+        slots=convert_slots(spec.slots, issues),
+        classification=Classification(
+            issues=issues,
+            risk_factors=risks,
+            obligations=[r.text for r in cls.legal_requirements if r.text],
+            insufficient=insufficient,
+        ),
+        evidences=evidences,
+        internal_enabled=spec.internal_enabled,
+    )
+    return Converted(request=request, id_map=id_map, warnings=warnings, undetermined=undetermined)
+
+
+# ---------------- 출구: 근거 아이디·슬롯 이름 되돌리기 ----------------
+def _restore_ids(text: Optional[str], id_map: dict[str, str]) -> Optional[str]:
+    if not text or not id_map:
+        return text
+    return EVIDENCE_ID_RE.sub(lambda m: id_map.get(m.group(0), m.group(0)), text)
+
+
+def _restore_missing(missing: list[str]) -> list[str]:
+    out: list[str] = []
+    for m in missing:
+        name = MISSING_NAME.get(m, m)
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def finalize(res: JudgeResult | NeedInfo, conv: Converted) -> JudgeResult | NeedInfo:
+    m = conv.id_map
+    res.missing = _restore_missing(res.missing)
+    if isinstance(res, NeedInfo):
+        return res
+    for p in res.per_issue:
+        p.evidence_ids = [m.get(i, i) for i in p.evidence_ids]
+    for a in res.actions:
+        a.evidence_ids = [m.get(i, i) for i in a.evidence_ids]
+    for kind in ("reply", "vendor_reply", "policy_revision"):
+        setattr(res.documents, kind, _restore_ids(getattr(res.documents, kind), m))
+    res.warnings = [_restore_ids(w, m) or w for w in res.warnings]
+    res.warnings.extend(w for w in conv.warnings if w not in res.warnings)
+    return res
+
+
+# ---------------- 진입점 ----------------
+def _evaluate_branches(db: Session, spec: ReviewRequest, undetermined: list[SpecIssue]) -> tuple[list[Branch], list[NeedInfo], list[str]]:
+    """type이 null인 쟁점의 갈래마다 '그 조건이라면' 판정을 돌려 본다."""
+    branches: list[Branch] = []
+    asks: list[NeedInfo] = []
+    keys: list[str] = []
+    for issue in undetermined:
+        for b in issue.branches:
+            variant = spec.model_copy(deep=True)
+            for k, v in b.if_.items():
+                if k in SpecSlots.model_fields:
+                    setattr(variant.slots, k, v)
+                if k not in keys:
+                    keys.append(k)
+            variant.classify_result.issues = [
+                *(i for i in spec.classify_result.issues if _code(i.type)),
+                SpecIssue(type=b.type, reason=issue.reason, cited_chunk_ids=issue.cited_chunk_ids),
+            ]
+            vconv = convert(variant)
+            vres = judge(db, vconv.request, NoopPolisher())
+            kind = ISSUE_TYPES[b.type].value if b.type in ISSUE_TYPES else str(b.type)
+            condition = f"{_describe_if(b.if_)} → {kind}"
+            if isinstance(vres, NeedInfo):
+                asks.append(finalize(vres, vconv))  # type: ignore[arg-type]
+                branches.append(Branch(condition=condition, verdict=Verdict.UNDETERMINED, note=vres.question))
+            else:
+                note = next((p.reason for p in vres.per_issue if p.verdict == vres.verdict), "")
+                branches.append(Branch(condition=condition, verdict=vres.verdict, note=note))
+    return branches, asks, keys
+
+
+def review(db: Session, spec: ReviewRequest, polisher: Polisher | None = None) -> tuple[JudgeRequest, JudgeResult | NeedInfo]:
+    """명세서 형식 요청을 판정한다. 반환: (이력 저장용 내부 요청, 응답)."""
+    conv = convert(spec)
+    if not conv.undetermined:
+        return conv.request, finalize(judge(db, conv.request, polisher), conv)
+
+    branches, asks, keys = _evaluate_branches(db, spec, conv.undetermined)
+    # 어느 갈래로 가도 같은 정보가 없어 판정을 못 하면, 그 정보부터 되묻는다
+    if asks and len(asks) == len(branches):
+        return conv.request, asks[0]
+
+    note = "처리 유형이 조건에 따라 갈려 판정을 보류했다. 갈래별 결론을 참고."
+    if conv.request.classification.issues:
+        res = finalize(judge(db, conv.request, polisher), conv)
+        if isinstance(res, NeedInfo):
+            return conv.request, res
+    else:
+        enabled = get_settings().internal_enabled if spec.internal_enabled is None else spec.internal_enabled
+        res = JudgeResult(verdict=Verdict.UNDETERMINED, per_issue=[], actions=[], internal_enabled=enabled)
+        res.warnings.extend(conv.warnings)
+    res.branches.extend(branches)
+    res.missing.extend(k for k in keys if k not in res.missing)
+    if note not in res.warnings:
+        res.warnings.append(note)
+    return conv.request, res

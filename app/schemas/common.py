@@ -55,6 +55,8 @@ class Binding(str, Enum):
     MANDATORY = "의무"
     RECOMMENDED = "권고"
     REFERENCE = "참고"
+    CERT_REQ = "인증요건"
+    INTERNAL = "사내 기준"
 
 
 # ---- 2번 슬롯 값 ----

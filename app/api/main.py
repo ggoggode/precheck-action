@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from app.config import get_settings
 from app.db import create_all
 
-from .routes import history, internal, judge, tools
+from .routes import history, internal, judge, review, tools
 
 
 @asynccontextmanager
@@ -27,6 +27,7 @@ app = FastAPI(
 )
 
 app.include_router(judge.router)
+app.include_router(review.router)
 app.include_router(history.router)
 app.include_router(internal.router)
 app.include_router(tools.router)

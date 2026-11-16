@@ -81,6 +81,31 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 
 같은 요청에서 `counterparty_name`만 A고객센터 / B고객센터 / C고객센터로 바꾸면 **가능 / 조건부 가능 / 불가**로 판정이 바뀐다 (`tests/test_api.py::test_judge_abc_comparison_and_history`).
 
+## 팀 API 명세서 형식으로 부르기 (`POST /review`)
+
+1·2번은 팀 API 명세서(공통 객체: `Slots`, `LabeledEvidence`, `ClassifyResult`) 형식 그대로 `POST /review`를 부른다.
+`app/contract_adapter.py`가 입구에서 내부 형식으로 바꾸고, 응답의 근거 아이디는 요청으로 받은 실제 `chunk_id`(`PIPA:26:6@v...`)로 되돌린다.
+`/judge`는 내부 형식(한글 값) 그대로 받는 엔드포인트로 남아 있다. 요청·응답 예시: `docs/sample_review_s1_B.json`.
+
+| 명세서 | 내부 처리 |
+| --- | --- |
+| `data_origin` | 정보 출처 + 우리 역할 추론 (`our_member` → 위탁자, `third_party` → 수탁자) |
+| `counterparty_use` / `purpose` | 업무 대행·자기 목적 / 요청 목적 문장 |
+| `storage` (한 칸) | 보관 위치 + AI 학습으로 분리. `storage_location`, `ai_training`이 따로 오면 그쪽 우선 |
+| `issues[].type` | `entrust`·`re_entrust`·`provide`·`cross_border`·`ad_message`·`extra_purpose` → 쟁점. `collect_use`는 룰 없음(경고) |
+| `issues[].type = null` + `branches` | 갈래마다 판정을 돌려 `판단 불가` + 갈래별 결론 |
+| `evidences[].article_key` | 조치 템플릿의 조문 키와 대조 (버전 무시). `is_valid=false`·폐지 근거는 인용 제외 |
+| 모르는 코드 값 | 요청을 거부하지 않고 `warnings`에 남김 |
+
+명세서에 아직 없어 3번이 확장으로 받는 슬롯: `counterparty_name`, `sub_vendor_name`, `counterparty_relation`(`vendor`/`sub_vendor`/`seller`/`third_party`), `storage_location`, `ai_training`, `purpose_detail`, `collection_channel`.
+
+### 다른 파트에 확인할 것
+
+- [ ] (2번) 확장 슬롯 이름·값 확정, 업체명 자유 입력 되묻기
+- [ ] (2번) `/review` 요청 봉투 키 이름 (`slots` / `classify_result` / `evidences`), 응답 형식(한글 판정 값) 수용 여부
+- [ ] (1번) `risk_factors` 코드 전체 목록 (`RISK_CODES`는 임시)
+- [ ] (1번) `article_key` 표기 규칙: '제28조의8', 정보통신망법 접두어, 근거 단위(조/항/호)
+
 ## 설정 (.env)
 
 | 변수 | 기본 | 설명 |
