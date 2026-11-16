@@ -32,3 +32,25 @@ def db(engine) -> Session:
         s.rollback()
     finally:
         s.close()
+
+
+@pytest.fixture
+def client(engine):
+    from fastapi.testclient import TestClient
+
+    from app.api.main import app
+    from app.db import get_session
+
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+    def _override():
+        s = SessionLocal()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.dependency_overrides[get_session] = _override
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()

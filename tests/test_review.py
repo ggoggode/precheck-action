@@ -1,0 +1,191 @@
+"""팀 API 명세서 형식(/review) 변환 테스트."""
+from app.contract_adapter import convert, internal_key
+from app.schemas import AiTraining, CounterpartyType, Issue, OurRole, StorageLocation
+from app.schemas.contract import ReviewRequest, SpecEvidence
+
+V = "@v2023-09-15"
+
+
+def ev(key: str, article: str, law_area: str = "pipa", title: str = "개인정보 보호법", **over) -> dict:
+    return {
+        "chunk_id": key + V,
+        "text": "조문 원문",
+        "source_type": "law",
+        "source_title": title,
+        "law_area": law_area,
+        "article": article,
+        "article_key": key,
+        "status": "current",
+        "binding": "mandatory",
+        "warnings": [],
+        "is_valid": True,
+        **over,
+    }
+
+
+EVIDENCES = [
+    ev("PIPA:26:6", "제26조 제6항"),
+    ev("PIPA:26:4", "제26조 제4항"),
+    ev("PIPA:26:2", "제26조 제2항"),
+    ev("PIPA:26:1", "제26조 제1항"),
+    ev("PIPA:26:3", "제26조 제3항"),
+    ev("PIPA:28의8:1", "제28조의8 제1항"),
+    ev("PIPA:17:1", "제17조 제1항"),
+    ev("PIPA:18:1", "제18조 제1항"),
+    ev("PIPA:15:1", "제15조 제1항"),
+    ev("PIPA:30:1", "제30조 제1항"),
+    ev("NETWORK:50:1", "제50조 제1항", law_area="network", title="정보통신망법"),
+]
+
+
+def s1(vendor: str | None, sub: str | None, **slot_over) -> dict:
+    """시나리오 ① 재위탁. 명세서 슬롯 + 3번이 요청한 확장 슬롯."""
+    slots = {
+        "issue_type": ["제공/위탁"],
+        "data_origin": "our_member",
+        "counterparty": "domestic_vendor",
+        "counterparty_use": "delegated_only",
+        "purpose": "service",
+        "data_items": "general",
+        "storage": "domestic_no_train",
+        "law_area": ["pipa"],
+        "counterparty_name": vendor,
+        "sub_vendor_name": sub,
+        "counterparty_relation": "sub_vendor",
+        "purpose_detail": "상담 내용 요약",
+    }
+    slots.update(slot_over)
+    return {
+        "session_id": "t",
+        "question": "재위탁 승인해도 되나요?",
+        "slots": slots,
+        "classify_result": {
+            "status": "ok",
+            "issues": [{"type": "re_entrust", "reason": "수탁사가 다시 맡김", "decided_by": "rule", "cited_chunk_ids": ["PIPA:26:6" + V]}],
+            "risk_factors": ["ai_use"],
+            "legal_requirements": [{"party": "entruster", "text": "재위탁 동의 여부 결정", "cited_chunk_ids": []}],
+            "insufficient": [],
+        },
+        "evidences": EVIDENCES,
+    }
+
+
+def post(client, body: dict) -> dict:
+    r = client.post("/review?save=false", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_abc_comparison_in_spec_format(client):
+    verdicts = {}
+    for vendor, sub in [("A고객센터", "알파AI"), ("B고객센터", "베타AI"), ("C고객센터", "감마AI")]:
+        body = post(client, s1(vendor, sub))
+        assert body["type"] == "result"
+        verdicts[vendor] = body["verdict"]
+    assert verdicts == {"A고객센터": "가능", "B고객센터": "조건부 가능", "C고객센터": "불가"}
+
+
+def test_response_cites_real_chunk_ids(client):
+    body = post(client, s1("B고객센터", "베타AI"))
+    cited = [i for a in body["actions"] for i in a["evidence_ids"]]
+    assert cited and all(i.endswith(V) for i in cited)
+    assert "PIPA:26:6" + V in cited
+    assert "PIPA:26:6" + V in body["documents"]["reply"]
+    assert "PIPA-26-6" not in body["documents"]["reply"]
+    assert "[의무]" in body["documents"]["reply"]
+
+
+def test_without_vendor_name_asks_back(client):
+    """확장 슬롯 없이 명세서 슬롯만 오면 업체명을 되묻는다."""
+    body = post(client, s1(None, None))
+    assert body["type"] == "need_info"
+    assert body["missing"] == ["counterparty_name"]
+
+
+def test_unknown_origin_asks_with_spec_slot_name(client):
+    body = post(client, s1("B고객센터", "베타AI", data_origin=None))
+    assert body["type"] == "need_info"
+    assert body["missing"] == ["data_origin"]
+
+
+def test_unknown_codes_do_not_reject_request(client):
+    req = s1("B고객센터", "베타AI")
+    req["evidences"] = [*EVIDENCES, {"chunk_id": "ISMS:2.3.1", "source_type": "guide", "binding": "cert_req"}]
+    req["classify_result"]["risk_factors"] = ["no_ad_consent", "brand_new_code"]
+    req["classify_result"]["issues"].append({"type": "collect_use"})
+    body = post(client, req)
+    assert body["verdict"] == "조건부 가능"
+    joined = " ".join(body["warnings"])
+    assert "brand_new_code" in joined and "collect_use" in joined
+    assert "no_ad_consent" not in joined
+
+
+def test_invalid_evidence_is_not_cited(client):
+    req = s1("B고객센터", "베타AI")
+    req["evidences"] = [ev("PIPA:26:6", "제26조 제6항", is_valid=False), *EVIDENCES[1:]]
+    body = post(client, req)
+    cited = [i for a in body["actions"] for i in a["evidence_ids"]]
+    assert "PIPA:26:6" + V not in cited
+    assert any("제외" in w and "PIPA:26:6" in w for w in body["warnings"])
+
+
+def test_scenario2_marketing(client):
+    req = s1("D문자", None, counterparty_relation="vendor", purpose="marketing", purpose_detail=None)
+    req["classify_result"]["issues"] = [{"type": "ad_message"}, {"type": "entrust"}]
+    req["classify_result"]["risk_factors"] = []
+    body = post(client, req)
+    assert body["verdict"] == "조건부 가능"
+    assert any(i.startswith("NETWORK:50:1") for a in body["actions"] for i in a["evidence_ids"])
+
+
+def test_scenario3_third_party(client):
+    req = s1("판매자X", None, counterparty_relation="seller", counterparty_use="own_use", purpose="event", purpose_detail=None)
+    req["classify_result"]["issues"] = [{"type": "provide"}]
+    req["classify_result"]["risk_factors"] = []
+    assert post(client, req)["verdict"] == "불가"
+
+
+def test_undetermined_type_returns_branches(client):
+    """1번이 type=null + branches를 주면 갈래별로 판정해 판단 불가 + 갈래별 결론을 돌려준다."""
+    req = s1("판매자X", None, counterparty_relation=None, counterparty_use="unknown", purpose="event", purpose_detail=None)
+    req["classify_result"]["risk_factors"] = []
+    req["classify_result"]["issues"] = [
+        {
+            "type": None,
+            "branches": [
+                {"if": {"counterparty_use": "delegated_only"}, "type": "entrust"},
+                {"if": {"counterparty_use": "own_use"}, "type": "provide"},
+            ],
+        }
+    ]
+    body = post(client, req)
+    assert body["type"] == "result"
+    assert body["verdict"] == "판단 불가"
+    assert len(body["branches"]) == 2
+    by_cond = {b["condition"]: b["verdict"] for b in body["branches"]}
+    assert by_cond["상대방 용도: 자기 용도로도 씀 → 제3자 제공"] == "불가"
+    assert "counterparty_use" in body["missing"]
+
+
+def test_slot_conversion():
+    spec = ReviewRequest.model_validate(s1("C고객센터", "감마AI", storage="foreign", counterparty_relation=None))
+    slots = convert(spec).request.slots
+    assert slots.our_role == OurRole.CONTROLLER
+    assert slots.counterparty == CounterpartyType.SUB_VENDOR  # 관계 슬롯이 없으면 처리 유형으로 추정
+    assert slots.storage_location == StorageLocation.OVERSEAS
+    assert slots.ai_training == AiTraining.UNKNOWN
+    assert slots.data_items == ["일반 개인정보"]
+
+    split = ReviewRequest.model_validate(s1("C고객센터", "감마AI", storage="foreign", storage_location="foreign", ai_training="yes"))
+    slots = convert(split).request.slots
+    assert (slots.storage_location, slots.ai_training) == (StorageLocation.OVERSEAS, AiTraining.YES)
+    assert convert(split).request.classification.issues == [Issue.RE_ENTRUSTMENT]
+
+
+def test_internal_key():
+    assert internal_key(SpecEvidence(chunk_id="PIPA:26:6" + V, article_key="PIPA:26:6")) == "PIPA-26-6"
+    assert internal_key(SpecEvidence(chunk_id="PIPA:26:6" + V)) == "PIPA-26-6"
+    assert internal_key(SpecEvidence(chunk_id="PIPA-26-6")) == "PIPA-26-6"
+    assert internal_key(SpecEvidence(chunk_id="x", article_key="PIPA:28의8:1")) == "PIPA-28-8-1"
+    assert internal_key(SpecEvidence(chunk_id="x", article_key="NETWORK:50:1", law_area="network", source_type="law")) == "ICNA-50-1"
+    assert internal_key(SpecEvidence(chunk_id="GUIDE:위탁안내서:3-2", source_type="guide")) is None

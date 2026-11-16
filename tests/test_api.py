@@ -1,28 +1,4 @@
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import sessionmaker
-
-from app.api.main import app
-from app.db import get_session
-
 from .scenarios import scenario1, scenario2, scenario3
-
-
-@pytest.fixture
-def client(engine):
-    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
-
-    def _override():
-        s = SessionLocal()
-        try:
-            yield s
-        finally:
-            s.close()
-
-    app.dependency_overrides[get_session] = _override
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
 
 
 def test_health(client):

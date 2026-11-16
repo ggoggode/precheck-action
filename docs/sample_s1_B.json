@@ -1,0 +1,248 @@
+{
+  "request": {
+    "session_id": "s1-B고객센터",
+    "question": "고객센터 위탁 업체가 상담 내용을 외부 AI 요약 솔루션에 넣겠다고 재위탁 동의를 요청했어요. 승인해도 되나요?",
+    "slots": {
+      "our_role": "위탁자",
+      "data_source": "자체 고객",
+      "counterparty": "수탁사의 하위 업체",
+      "counterparty_name": "B고객센터",
+      "sub_vendor_name": "베타AI",
+      "purpose": "업무 대행",
+      "purpose_detail": "상담 내용 요약",
+      "data_items": [
+        "상담 녹취",
+        "주문 정보"
+      ],
+      "ai_training": "안 함",
+      "storage_location": "국내",
+      "collection_channel": null
+    },
+    "classification": {
+      "issues": [
+        "재위탁"
+      ],
+      "risk_factors": [
+        "AI 활용"
+      ],
+      "obligations": [
+        "재위탁 동의 여부 결정",
+        "재수탁자 관리·감독",
+        "처리방침 공개"
+      ],
+      "insufficient": []
+    },
+    "evidences": [
+      {
+        "chunk_id": "PIPA-26-6",
+        "title": "제26조 ⑥ 재위탁 시 위탁자 동의",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-26-4",
+        "title": "제26조 ④ 수탁자 관리·감독",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-26-2",
+        "title": "제26조 ② 수탁자·위탁 업무 공개",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-26-1",
+        "title": "제26조 ① 위탁 문서 체결",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-26-3",
+        "title": "제26조 ③ 마케팅 위탁 고지",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-28-8-1",
+        "title": "제28조의8 국외 이전",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-17-1",
+        "title": "제17조 ① 제3자 제공 동의",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-18-1",
+        "title": "제18조 ① 목적 외 제공 제한",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-15-1",
+        "title": "제15조 ① 수집·이용",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "PIPA-30-1",
+        "title": "제30조 ① 처리방침",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      },
+      {
+        "chunk_id": "ICNA-50-1",
+        "title": "정보통신망법 제50조 ① 광고성 정보 사전 동의",
+        "text": "",
+        "binding": "의무",
+        "timing_warning": null
+      }
+    ],
+    "internal_enabled": null
+  },
+  "response": {
+    "type": "result",
+    "verdict": "조건부 가능",
+    "per_issue": [
+      {
+        "issue": "재위탁",
+        "verdict": "조건부 가능",
+        "internal": {
+          "계약상 재위탁": "사전 서면 동의",
+          "재수탁 현황": "미등록",
+          "보관 위치": "국내",
+          "처리방침 재수탁자 공개": "미공개"
+        },
+        "reason": "계약상 재위탁에는 위탁자(당사)의 사전 서면 동의가 필요하다. 서면 동의 회신 후 진행 가능.",
+        "evidence_ids": [
+          "PIPA-26-6",
+          "PIPA-26-4",
+          "PIPA-26-2"
+        ]
+      },
+      {
+        "issue": "AI 학습 활용",
+        "verdict": "가능",
+        "internal": {
+          "AI 학습 여부": "안 함",
+          "계약상 AI 학습": "불가"
+        },
+        "reason": "상담 내용을 AI 학습에 쓰지 않으므로 목적 외 이용 쟁점이 없다.",
+        "evidence_ids": [
+          "PIPA-15-1",
+          "PIPA-26-1"
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "step": 1,
+        "text": "B고객센터에 재위탁 서면 동의 회신 (보관 위치 국내 유지, 학습 미사용 조건 명시)",
+        "evidence_ids": [
+          "PIPA-26-6"
+        ]
+      },
+      {
+        "step": 2,
+        "text": "베타AI 관리·감독 계획 수립 (접근 권한, 보관 기간, 파기 확인)",
+        "evidence_ids": [
+          "PIPA-26-4"
+        ]
+      },
+      {
+        "step": 3,
+        "text": "처리방침 위탁 현황표에 재수탁자 베타AI 추가",
+        "evidence_ids": [
+          "PIPA-26-2",
+          "PIPA-30-1"
+        ]
+      }
+    ],
+    "documents": {
+      "reply": "[사전 점검 회신] 결론: 조건부 가능\n\n■ 이유\n- (재위탁) 조건부 가능. 계약상 재위탁에는 위탁자(당사)의 사전 서면 동의가 필요하다. 서면 동의 회신 후 진행 가능. [사내 현황: 계약상 재위탁: 사전 서면 동의, 재수탁 현황: 미등록, 보관 위치: 국내, 처리방침 재수탁자 공개: 미공개]\n- (AI 학습 활용) 가능. 상담 내용을 AI 학습에 쓰지 않으므로 목적 외 이용 쟁점이 없다. [사내 현황: AI 학습 여부: 안 함, 계약상 AI 학습: 불가]\n\n■ 해야 할 일\n1. B고객센터에 재위탁 서면 동의 회신 (보관 위치 국내 유지, 학습 미사용 조건 명시) (근거: PIPA-26-6)\n2. 베타AI 관리·감독 계획 수립 (접근 권한, 보관 기간, 파기 확인) (근거: PIPA-26-4)\n3. 처리방침 위탁 현황표에 재수탁자 베타AI 추가 (근거: PIPA-26-2, PIPA-30-1)\n\n■ 근거 조문\n- PIPA-26-6 제26조 ⑥ 재위탁 시 위탁자 동의 [의무]\n- PIPA-26-4 제26조 ④ 수탁자 관리·감독 [의무]\n- PIPA-26-2 제26조 ② 수탁자·위탁 업무 공개 [의무]\n- PIPA-15-1 제15조 ① 수집·이용 [의무]\n- PIPA-26-1 제26조 ① 위탁 문서 체결 [의무]\n- PIPA-30-1 제30조 ① 처리방침 [의무]",
+      "vendor_reply": "B고객센터 귀중\n\n귀사가 요청하신 베타AI에 대한 재위탁 건을 아래 조건으로 동의합니다. 결론: 조건부 가능\n\n■ 재위탁 서면 동의 조건\n- 재위탁 업무: 상담 내용 요약\n- 처리 항목: 상담 녹취, 주문 정보\n- 보관 위치: 국내 유지 (국외 이전 금지)\n- 모델 학습 이용: 금지\n- 베타AI에 대한 관리·감독 계획(접근 권한, 보관 기간, 파기 확인)을 회신일로부터 14일 내 제출\n- 재수탁 계약서 사본 제출 및 당사 처리방침 재수탁자 공개에 협조\n\n주식회사 D 개인정보보호팀",
+      "policy_revision": "[개인정보 처리방침 개정 문구 (안)]\n\n■ 개정 전\n- 해당 항목 없음\n\n■ 개정 후 (추가 행)\n| 구분 | 업체 | 위탁 업무 / 제공 목적 | 항목 |\n| --- | --- | --- | --- |\n| 재수탁자 | 베타AI | 상담 내용 요약 (B고객센터 재위탁) | 상담 녹취, 주문 정보 |\n\n■ 비고\n- 개정일을 처리방침 하단 시행일에 반영하고 변경 사항을 공지합니다.\n- 적용 결론: 조건부 가능"
+    },
+    "missing": [],
+    "branches": [],
+    "lookups": [
+      {
+        "function": "get_vendor",
+        "args": {
+          "vendor_name": "B고객센터"
+        },
+        "found": true,
+        "result": {
+          "vendor_name": "B고객센터",
+          "registered": true,
+          "status": "등록",
+          "service": "고객센터",
+          "data_items": [
+            "이름",
+            "연락처",
+            "주문 정보",
+            "상담 녹취"
+          ],
+          "storage_location": "국내",
+          "contract_start": "2024-01-01",
+          "contract_end": "2026-12-31"
+        }
+      },
+      {
+        "function": "get_vendor_contract",
+        "args": {
+          "vendor_name": "B고객센터"
+        },
+        "found": true,
+        "result": {
+          "vendor_name": "B고객센터",
+          "has_contract": true,
+          "re_entrustment": "사전 서면 동의",
+          "overseas_transfer_allowed": false,
+          "ai_training_allowed": false,
+          "clause_ref": "제12조"
+        }
+      },
+      {
+        "function": "get_subcontractors",
+        "args": {
+          "vendor_name": "B고객센터"
+        },
+        "found": true,
+        "result": {
+          "vendor_name": "B고객센터",
+          "subcontractors": []
+        }
+      },
+      {
+        "function": "check_policy_disclosure",
+        "args": {
+          "entity_name": "베타AI",
+          "role": "재수탁자"
+        },
+        "found": false,
+        "result": {
+          "entity_name": "베타AI",
+          "disclosed": false,
+          "roles": [],
+          "entries": []
+        }
+      }
+    ],
+    "warnings": [],
+    "internal_enabled": true
+  }
+}
