@@ -149,7 +149,7 @@ def render_policy_revision(ctx: DocContext) -> str | None:
             rows.append(("재수탁자", slots.sub_vendor_name or "재수탁 업체", f"{slots.purpose_detail or '위탁 업무 일부'} ({slots.counterparty_name} 재위탁)", items))
         elif o.condition_key in ("entrustment.not_registered", "entrustment.not_disclosed"):
             rows.append(("수탁자", slots.counterparty_name or "수탁사", slots.purpose_detail or "위탁 업무", items))
-        elif o.condition_key == "third_party.not_disclosed":
+        elif o.condition_key in ("third_party.not_disclosed", "third_party.not_registered"):
             rows.append(("제공받는 자", slots.counterparty_name or "제공받는 자", slots.purpose_detail or "제공 목적", items))
     if not rows:
         return None

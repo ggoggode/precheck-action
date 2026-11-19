@@ -128,7 +128,9 @@ VALUE_LABEL = {
     "no": "안 함",
 }
 # 내부 슬롯 이름 → 2번이 되물을 때 쓰는 슬롯 이름
-MISSING_NAME = {"our_role": "data_origin", "data_source": "data_origin", "issues": "issue_type"}
+MISSING_NAME = {"our_role": "data_origin", "data_source": "data_origin", "issues": "issue_type", "purpose": "counterparty_use"}
+# 명세서에는 '우리 역할' 슬롯이 없고 정보 출처(data_origin)로 역할을 정한다. 그래서 역할 대신 출처를 묻는다.
+DATA_ORIGIN_QUESTION = "이 정보는 우리 회사가 직접 수집한 회원·고객 정보인가요, 다른 회사에서 받은 정보인가요?"
 
 _TEMPLATE_KEYS: list[str] = sorted(
     {v for k, v in vars(evidence_keys).items() if k.startswith(("PIPA_", "ICNA_")) and isinstance(v, str)},
@@ -136,6 +138,16 @@ _TEMPLATE_KEYS: list[str] = sorted(
     reverse=True,
 )
 _LAW_PREFIX = {"pipa": "PIPA", "network": "ICNA"}
+_PREFIX_ALIAS = {"NETWORK_ACT": "ICNA", "NETWORK": "ICNA"}
+
+
+def _article_of_template(key: str) -> tuple[str, str]:
+    """템플릿 키의 (법, 조). 마지막 숫자가 항이다. 'PIPA-26-6' → ('PIPA', '26'), 'PIPA-28-8-1' → ('PIPA', '28-8')."""
+    parts = key.split("-")
+    return parts[0], "-".join(parts[1:-1])
+
+
+_TEMPLATE_ARTICLE: dict[str, tuple[str, str]] = {t: _article_of_template(t) for t in _TEMPLATE_KEYS}
 
 
 def _code(value: Optional[str]) -> Optional[str]:
@@ -153,10 +165,29 @@ def internal_key(ev: SpecEvidence) -> Optional[str]:
     parts = [p for p in re.split(r"[:\-_의\s]+", raw.strip()) if p]
     if len(parts) < 2 or not all(p.isdigit() for p in parts[1:]):
         return None  # 안내서·사례처럼 조문 구조가 없는 근거
-    prefix = parts[0].upper()
+    return "-".join([_law_prefix(parts[0], ev), *parts[1:]])
+
+
+def _law_prefix(raw_prefix: str, ev: SpecEvidence) -> str:
     if (ev.source_type or "law") == "law" and (ev.law_area or "").lower() in _LAW_PREFIX:
-        prefix = _LAW_PREFIX[ev.law_area.lower()]
-    return "-".join([prefix, *parts[1:]])
+        return _LAW_PREFIX[ev.law_area.lower()]
+    # law_area가 빠져 와도 1번 문서 코드만으로 정보통신망법을 알아본다
+    return _PREFIX_ALIAS.get(raw_prefix.upper(), raw_prefix.upper())
+
+
+def whole_article(ev: SpecEvidence) -> Optional[tuple[str, str]]:
+    """항 구분 없이 조 전체를 담은 근거면 (법, 조)를 돌려준다. 'PIPA:17' → ('PIPA', '17'), 'PIPA:28-8' → ('PIPA', '28-8').
+
+    1번 표기에서 ':'는 항, '-'(또는 '의')는 '제28조의8' 같은 가지 조문이다. 항이 붙었거나 조문 구조가 없으면 None.
+    """
+    raw = (ev.article_key or ev.chunk_id.split("@")[0]).strip()
+    parts = raw.split(":")
+    if len(parts) != 2:
+        return None
+    article = parts[1].strip().replace("의", "-")
+    if not re.fullmatch(r"\d+(-\d+)?", article):
+        return None
+    return _law_prefix(parts[0].strip(), ev), article
 
 
 def _template_key_for(key: Optional[str]) -> Optional[str]:
@@ -174,6 +205,7 @@ def convert_evidences(evidences: list[SpecEvidence]) -> tuple[list[EvidenceWithL
     out: list[EvidenceWithLabel] = []
     id_map: dict[str, str] = {}
     warnings: list[str] = []
+    whole: list[tuple[SpecEvidence, EvidenceWithLabel]] = []  # 조 전체를 담은 근거
     for ev in evidences:
         status = _code(ev.status)
         if not ev.is_valid or status in ("repealed", "superseded"):
@@ -198,6 +230,17 @@ def convert_evidences(evidences: list[SpecEvidence]) -> tuple[list[EvidenceWithL
                 timing_warning="; ".join(ev.warnings) or None,
             )
         )
+        if whole_article(ev):
+            whole.append((ev, out[-1]))
+
+    # 1번은 조 전체를 한 근거로 주기도 한다(예: 제17조). 그 조의 항을 가리키는 템플릿 키 중
+    # 항 단위 근거가 따로 없는 것은 조 전체 근거로 인용한다.
+    for ev, converted in whole:
+        article = whole_article(ev)
+        for t in _TEMPLATE_KEYS:
+            if _TEMPLATE_ARTICLE[t] == article and t not in id_map:
+                id_map[t] = ev.chunk_id
+                out.append(converted.model_copy(update={"chunk_id": t, "timing_warning": None}))
     return out, id_map, warnings
 
 
@@ -209,7 +252,8 @@ def _infer_relation(issues: list[Issue]) -> CounterpartyType:
     if Issue.ENTRUSTMENT in issues or Issue.MARKETING in issues:
         return CounterpartyType.VENDOR
     if Issue.THIRD_PARTY in issues:
-        return CounterpartyType.PARTNER
+        # 처리 유형으로는 입점 판매자인지 알 수 없다(1번 확인). 판매자 여부는 관계 슬롯(seller)으로만 정한다.
+        return CounterpartyType.THIRD_PARTY
     return CounterpartyType.UNKNOWN
 
 
@@ -325,6 +369,36 @@ def _restore_ids(text: Optional[str], id_map: dict[str, str]) -> Optional[str]:
     return EVIDENCE_ID_RE.sub(lambda m: id_map.get(m.group(0), m.group(0)), text)
 
 
+def _unique(items) -> list[str]:
+    out: list[str] = []
+    for i in items:
+        if i not in out:
+            out.append(i)
+    return out
+
+
+_CITE_RE = re.compile(r"\(근거: ([^)]*)\)")
+
+
+def _dedupe_citations(text: Optional[str]) -> Optional[str]:
+    """조 전체 근거 하나가 여러 항의 근거로 쓰이면 같은 아이디가 겹친다. 문서에서 겹친 인용을 한 번만 남긴다."""
+    if not text:
+        return text
+    lines: list[str] = []
+    in_evidence_list = False
+    seen: set[str] = set()
+    for line in text.split("\n"):
+        if line.startswith("■"):
+            in_evidence_list = line.startswith("■ 근거 조문")
+            seen = set()
+        elif in_evidence_list and line.startswith("- "):
+            if line in seen:
+                continue
+            seen.add(line)
+        lines.append(_CITE_RE.sub(lambda mt: f"(근거: {', '.join(_unique(mt.group(1).split(', ')))})", line))
+    return "\n".join(lines)
+
+
 def _restore_missing(missing: list[str]) -> list[str]:
     out: list[str] = []
     for m in missing:
@@ -338,19 +412,34 @@ def finalize(res: JudgeResult | NeedInfo, conv: Converted) -> JudgeResult | Need
     m = conv.id_map
     res.missing = _restore_missing(res.missing)
     if isinstance(res, NeedInfo):
+        if conv.request.slots.our_role == OurRole.UNKNOWN and res.missing == ["data_origin"]:
+            res.question = DATA_ORIGIN_QUESTION
         return res
     for p in res.per_issue:
-        p.evidence_ids = [m.get(i, i) for i in p.evidence_ids]
+        p.evidence_ids = _unique(m.get(i, i) for i in p.evidence_ids)
     for a in res.actions:
-        a.evidence_ids = [m.get(i, i) for i in a.evidence_ids]
+        a.evidence_ids = _unique(m.get(i, i) for i in a.evidence_ids)
     for kind in ("reply", "vendor_reply", "policy_revision"):
-        setattr(res.documents, kind, _restore_ids(getattr(res.documents, kind), m))
+        setattr(res.documents, kind, _dedupe_citations(_restore_ids(getattr(res.documents, kind), m)))
     res.warnings = [_restore_ids(w, m) or w for w in res.warnings]
     res.warnings.extend(w for w in conv.warnings if w not in res.warnings)
     return res
 
 
 # ---------------- 진입점 ----------------
+def _branch_note(vres: JudgeResult, branch_type: Optional[str]) -> str:
+    """갈래 카드의 설명. 그 갈래에서 정해지는 쟁점(제3자 제공·위탁 등)의 이유를 쓴다.
+
+    갈래의 결론은 다른 쟁점까지 합친 전체 결론이라, 이 쟁점 자체의 판정과 다르면 그 판정도 함께 적는다.
+    """
+    own = next((p for p in vres.per_issue if p.issue == ISSUE_TYPES.get(branch_type or "")), None)
+    if own is None:  # 사내 룰이 없는 처리 유형(collect_use 등)
+        return next((p.reason for p in vres.per_issue if p.verdict == vres.verdict), "")
+    if own.verdict == vres.verdict:
+        return own.reason
+    return f"{own.issue.value} 자체는 {own.verdict.value}: {own.reason}"
+
+
 def _evaluate_branches(db: Session, spec: ReviewRequest, undetermined: list[SpecIssue]) -> tuple[list[Branch], list[NeedInfo], list[str]]:
     """type이 null인 쟁점의 갈래마다 '그 조건이라면' 판정을 돌려 본다."""
     branches: list[Branch] = []
@@ -376,8 +465,7 @@ def _evaluate_branches(db: Session, spec: ReviewRequest, undetermined: list[Spec
                 asks.append(finalize(vres, vconv))  # type: ignore[arg-type]
                 branches.append(Branch(condition=condition, verdict=Verdict.UNDETERMINED, note=vres.question))
             else:
-                note = next((p.reason for p in vres.per_issue if p.verdict == vres.verdict), "")
-                branches.append(Branch(condition=condition, verdict=vres.verdict, note=note))
+                branches.append(Branch(condition=condition, verdict=vres.verdict, note=_branch_note(vres, b.type)))
     return branches, asks, keys
 
 

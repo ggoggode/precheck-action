@@ -179,8 +179,22 @@ def rule_third_party(inp: RuleInput) -> RuleOutcome:
         return out
     partner = ctx.get("partner")
     if not partner or not partner.found:
-        out.need_info = f"'{_name(slots)}'이(가) 입점 판매자 목록에 없습니다. 판매자명을 다시 확인해 주세요."
-        out.missing = ["counterparty_name"]
+        if slots.counterparty == CounterpartyType.PARTNER:
+            out.need_info = f"'{_name(slots)}'이(가) 입점 판매자 목록에 없습니다. 판매자명을 다시 확인해 주세요."
+            out.missing = ["counterparty_name"]
+            return out
+        # 입점 판매자가 아닌 제3자(제휴사 등): 등록된 제공 동의가 없으므로 동의·공개를 조건으로 건다
+        disclosure = ctx.get("partner_disclosure")
+        out.internal = {
+            "제공받는 자 등록": "미등록",
+            "요청 목적": slots.purpose_detail or "미확인",
+            "처리방침 제공받는 자 공개": "공개" if (disclosure and disclosure.found) else "미공개",
+        }
+        out.verdict, out.condition_key = Verdict.CONDITIONAL, "third_party.not_registered"
+        out.reason = (
+            f"{_name(slots)}은(는) 제공받는 자로 등록돼 있지 않아 이 상대에 대한 제3자 제공 동의가 확인되지 않는다. "
+            "제공받는 자·목적·항목을 알리고 동의를 받은 뒤 처리방침에 공개하면 진행 가능."
+        )
         return out
     if not slots.purpose_detail:
         out.need_info = f"{_name(slots)}이(가) 정보를 어떤 목적으로 쓰려고 하나요?"

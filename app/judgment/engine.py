@@ -53,16 +53,19 @@ class Evaluation:
         return self.need_info is not None
 
 
-def _role_source_mismatch(req: JudgeRequest) -> Optional[str]:
+def _role_source_mismatch(req: JudgeRequest) -> Optional[tuple[str, list[str]]]:
+    """사전 점검에서 걸리면 (되물을 질문, 채워야 할 슬롯 이름)을 돌려준다."""
     s = req.slots
+    role_slots = ["our_role", "data_source"]
     if s.our_role == OurRole.UNKNOWN:
-        return "이 건에서 우리 회사가 위탁자(업무를 맡기는 쪽)인지 수탁자(맡은 쪽)인지 알려 주세요."
+        return "이 건에서 우리 회사가 위탁자(업무를 맡기는 쪽)인지 수탁자(맡은 쪽)인지 알려 주세요.", role_slots
     if s.our_role == OurRole.CONTROLLER and s.data_source == DataSource.CLIENT_COMPANY:
-        return "정보 출처가 '고객사'인데 우리 역할이 '위탁자'로 돼 있습니다. 고객사로부터 위탁받은 정보라면 우리는 수탁자입니다. 어느 쪽인지 확인해 주세요."
+        return "정보 출처가 '고객사'인데 우리 역할이 '위탁자'로 돼 있습니다. 고객사로부터 위탁받은 정보라면 우리는 수탁자입니다. 어느 쪽인지 확인해 주세요.", role_slots
     if s.our_role == OurRole.PROCESSOR and s.data_source == DataSource.OWN_CUSTOMER:
-        return "정보 출처가 '자체 고객'인데 우리 역할이 '수탁자'로 돼 있습니다. 우리 고객의 정보라면 우리는 위탁자입니다. 어느 쪽인지 확인해 주세요."
+        return "정보 출처가 '자체 고객'인데 우리 역할이 '수탁자'로 돼 있습니다. 우리 고객의 정보라면 우리는 위탁자입니다. 어느 쪽인지 확인해 주세요.", role_slots
     if s.counterparty == CounterpartyType.PARTNER and s.purpose == UsagePurpose.ON_BEHALF and Issue.THIRD_PARTY in req.classification.issues:
-        return "입점 판매자가 자기 목적(이벤트 등)으로 쓰는지, 우리 업무를 대행하는지에 따라 제3자 제공과 위탁이 갈립니다. 어느 쪽인지 확인해 주세요."
+        # 채워야 할 것은 역할이 아니라 상대방의 이용 목적이다
+        return "입점 판매자가 자기 목적(이벤트 등)으로 쓰는지, 우리 업무를 대행하는지에 따라 제3자 제공과 위탁이 갈립니다. 어느 쪽인지 확인해 주세요.", ["purpose"]
     return None
 
 
@@ -91,9 +94,10 @@ def evaluate(db: Session, req: JudgeRequest) -> Evaluation:
     # 1) 역할·출처 사전 점검
     mismatch = _role_source_mismatch(req)
     if mismatch:
+        question, slots_to_fill = mismatch
         return Evaluation(
-            verdict=Verdict.UNDETERMINED, outcomes=[], per_issue=[], missing=["our_role", "data_source"],
-            need_info=mismatch, internal_enabled=enabled,
+            verdict=Verdict.UNDETERMINED, outcomes=[], per_issue=[], missing=slots_to_fill,
+            need_info=question, internal_enabled=enabled,
         )
 
     # 2) 사내 조회 (룰 매핑)

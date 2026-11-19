@@ -37,6 +37,7 @@ CONDITION_EVIDENCE: dict[str, list[str]] = {
     "third_party.within_purpose": [PIPA_17_1],
     "third_party.out_of_purpose": [PIPA_17_1, PIPA_18_1],
     "third_party.not_disclosed": [PIPA_17_1, PIPA_30_1],
+    "third_party.not_registered": [PIPA_17_1, PIPA_30_1],
     "third_party.legal_only": [PIPA_17_1],
     # 국외 이전
     "overseas.domestic": [PIPA_28_8],
