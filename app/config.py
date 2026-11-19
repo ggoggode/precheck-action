@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     llm_polish_enabled: bool = False
     llm_model: str = "claude-opus-5-5"
     app_name: str = "precheck-internal"
+    # 브라우저(프론트)에서 직접 호출을 허용할 주소. 쉼표로 구분. 비우면 CORS 헤더를 붙이지 않는다.
+    cors_allowed_origins: str = ""
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.cors_allowed_origins.split(",") if o.strip()]
 
 
 @lru_cache

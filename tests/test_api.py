@@ -59,3 +59,11 @@ def test_tool_endpoints(client):
         json={"calls": [{"name": "get_vendor", "arguments": {"vendor_name": "A고객센터"}}, {"name": "get_vendor", "arguments": {"bad": 1}}]},
     ).json()
     assert batch[0]["ok"] is True and batch[1]["ok"] is False
+
+
+def test_cors_origins_parsed_from_comma_separated_env():
+    from app.config import Settings
+
+    assert Settings(cors_allowed_origins="").cors_origins == []
+    s = Settings(cors_allowed_origins="http://localhost:5173, https://precheck.example.com,")
+    assert s.cors_origins == ["http://localhost:5173", "https://precheck.example.com"]
