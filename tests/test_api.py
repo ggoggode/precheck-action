@@ -19,6 +19,10 @@ def test_judge_abc_comparison_and_history(client):
     assert hist and hist[0]["verdict"] == "조건부 가능" and "재위탁" in hist[0]["issues"]
 
     assert hist[0]["counterparty_name"] == "B고객센터" and hist[0]["sub_vendor_name"] == "베타AI"
+    # 쟁점별 판정과 이유도 목록에 나온다
+    re_entrust = next(p for p in hist[0]["per_issue"] if p["issue"] == "재위탁")
+    assert re_entrust["verdict"] == "조건부 가능" and re_entrust["reason"]
+    assert hist[0]["need_info_question"] is None
     detail = client.get(f"/history/{hist[0]['id']}").json()
     assert detail["lookups"][0]["function"] == "get_vendor"
 
@@ -31,6 +35,9 @@ def test_judge_need_info_not_counted_as_verdict(client):
     r = client.post("/judge", json=scenario1("없는업체", "베타AI").model_dump(mode="json"))
     assert r.json()["type"] == "need_info"
     assert client.get("/stats/issues").json()["need_info"] >= 1
+    # 되물은 기록은 목록에 그때 물은 질문이 나온다
+    asked = [h for h in client.get("/history").json() if h["response_type"] == "need_info"]
+    assert asked and asked[0]["need_info_question"] and asked[0]["per_issue"] == []
 
 
 def test_judge_scenarios_2_3(client):
