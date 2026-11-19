@@ -267,6 +267,30 @@ def test_unknown_seller_still_asks_back(client):
     assert body["missing"] == ["counterparty_name"]
 
 
+def test_branch_note_explains_the_branch_issue_not_another_issue(client):
+    """갈래 카드 설명은 그 갈래의 쟁점(제공·위탁) 이유여야 한다. 함께 있는 광고성 정보 쟁점의 이유가 나오면 안 된다."""
+    req = s1("D문자", None, counterparty_relation=None, counterparty_use="unknown", purpose="event", purpose_detail=None)
+    req["classify_result"]["risk_factors"] = []
+    req["classify_result"]["issues"] = [
+        {"type": "ad_message"},
+        {
+            "type": None,
+            "branches": [
+                {"if": {"counterparty_use": "own_use"}, "type": "provide"},
+                {"if": {"counterparty_use": "delegated_only"}, "type": "entrust"},
+            ],
+        },
+    ]
+    body = post(client, req)
+    notes = {b["condition"]: b["note"] for b in body["branches"]}
+    provide = notes["상대방 용도: 자기 용도로도 씀 → 제3자 제공"]
+    entrust = notes["상대방 용도: 맡긴 일만 함 → 위탁"]
+    assert "제공받는 자로 등록돼 있지 않아" in provide
+    assert "수탁사" in entrust
+    assert provide != entrust
+    assert all("마케팅 동의" not in n for n in (provide, entrust))
+
+
 def test_relation_is_not_inferred_as_seller():
     req = _provide("제휴카드사", None, EVIDENCES)
     slots = convert(ReviewRequest.model_validate(req)).request.slots

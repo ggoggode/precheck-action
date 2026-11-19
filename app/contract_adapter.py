@@ -427,6 +427,19 @@ def finalize(res: JudgeResult | NeedInfo, conv: Converted) -> JudgeResult | Need
 
 
 # ---------------- 진입점 ----------------
+def _branch_note(vres: JudgeResult, branch_type: Optional[str]) -> str:
+    """갈래 카드의 설명. 그 갈래에서 정해지는 쟁점(제3자 제공·위탁 등)의 이유를 쓴다.
+
+    갈래의 결론은 다른 쟁점까지 합친 전체 결론이라, 이 쟁점 자체의 판정과 다르면 그 판정도 함께 적는다.
+    """
+    own = next((p for p in vres.per_issue if p.issue == ISSUE_TYPES.get(branch_type or "")), None)
+    if own is None:  # 사내 룰이 없는 처리 유형(collect_use 등)
+        return next((p.reason for p in vres.per_issue if p.verdict == vres.verdict), "")
+    if own.verdict == vres.verdict:
+        return own.reason
+    return f"{own.issue.value} 자체는 {own.verdict.value}: {own.reason}"
+
+
 def _evaluate_branches(db: Session, spec: ReviewRequest, undetermined: list[SpecIssue]) -> tuple[list[Branch], list[NeedInfo], list[str]]:
     """type이 null인 쟁점의 갈래마다 '그 조건이라면' 판정을 돌려 본다."""
     branches: list[Branch] = []
@@ -452,8 +465,7 @@ def _evaluate_branches(db: Session, spec: ReviewRequest, undetermined: list[Spec
                 asks.append(finalize(vres, vconv))  # type: ignore[arg-type]
                 branches.append(Branch(condition=condition, verdict=Verdict.UNDETERMINED, note=vres.question))
             else:
-                note = next((p.reason for p in vres.per_issue if p.verdict == vres.verdict), "")
-                branches.append(Branch(condition=condition, verdict=vres.verdict, note=note))
+                branches.append(Branch(condition=condition, verdict=vres.verdict, note=_branch_note(vres, b.type)))
     return branches, asks, keys
 
 
