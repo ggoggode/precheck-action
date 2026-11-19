@@ -17,6 +17,8 @@ def test_judge_abc_comparison_and_history(client):
 
     hist = client.get("/history", params={"session_id": "s1-B고객센터"}).json()
     assert hist and hist[0]["verdict"] == "조건부 가능" and "재위탁" in hist[0]["issues"]
+
+    assert hist[0]["counterparty_name"] == "B고객센터" and hist[0]["sub_vendor_name"] == "베타AI"
     detail = client.get(f"/history/{hist[0]['id']}").json()
     assert detail["lookups"][0]["function"] == "get_vendor"
 

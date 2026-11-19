@@ -20,6 +20,9 @@ class LogSummary(BaseModel):
     issues: list[str]
     internal_enabled: bool
     created_at: datetime
+    # 목록에서도 업체 보여준다
+    counterparty_name: Optional[str] = None
+    sub_vendor_name: Optional[str] = None
 
 
 class LogDetail(LogSummary):
@@ -30,7 +33,10 @@ class LogDetail(LogSummary):
 
 
 def _summary(log) -> dict:
+    slots = log.slots or {}
     return {
+        "counterparty_name": slots.get("counterparty_name"),
+        "sub_vendor_name": slots.get("sub_vendor_name"),
         "id": log.id,
         "session_id": log.session_id,
         "question": log.question,
