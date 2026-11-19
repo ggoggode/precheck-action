@@ -27,8 +27,39 @@ def test_vendor_c_rejection_letter(db):
     assert res.verdict == Verdict.IMPOSSIBLE
     assert "거절 사유" in res.documents.vendor_reply and "국내로 한정" in res.documents.vendor_reply
     assert any("국내 보관 조건으로 재협의" in a.text for a in res.actions)
-    # 재위탁 자체는 허용이라 처리방침 개정 문구도 생성되지만 결론은 불가로 표기
-    assert "적용 결론: 불가" in res.documents.policy_revision
+
+
+def test_impossible_verdict_drops_proceed_actions(db):
+    """최종이 불가면 가능 쟁점(재위탁 허용)의 진행용 조치와 처리방침 개정 문구를 내지 않는다."""
+    res = judge(db, scenario1("C고객센터", "감마AI"))
+    assert res.verdict == Verdict.IMPOSSIBLE
+    texts = [a.text for a in res.actions]
+    assert not any("승인 회신" in t or "처리방침 위탁 현황표" in t or "관리·감독 계획" in t for t in texts)
+    assert texts == ["C고객센터에 국내 보관 조건으로 재협의 요청 (해외 보관 시 재위탁 불가)"]
+    assert [a.step for a in res.actions] == [1]
+    assert res.documents.policy_revision is None
+    # 회신문의 해야 할 일도 같은 목록을 쓴다
+    assert "승인 회신" not in res.documents.reply
+
+
+def test_undetermined_verdict_keeps_only_check_actions(db):
+    """최종이 판단 불가면 확인할 일만 남기고, 확인 전에 동의 회신부터 하라고 하지 않는다."""
+    from app.schemas import StorageLocation
+
+    res = judge(db, scenario1("B고객센터", "베타AI", storage=StorageLocation.UNKNOWN))
+    assert res.verdict == Verdict.UNDETERMINED
+    texts = [a.text for a in res.actions]
+    assert texts == ["베타AI의 데이터 보관·처리 위치(국내/해외) 확인"]
+    assert res.documents.policy_revision is None
+    # 업체 회신문도 확인 뒤 회신하겠다는 내용이라 서로 맞는다
+    assert "확인된 뒤 승인 여부를 회신" in res.documents.vendor_reply
+
+
+def test_non_impossible_verdict_keeps_all_actions(db):
+    """가능·조건부 가능이면 예전처럼 모든 쟁점의 조치를 낸다."""
+    res = judge(db, scenario1("B고객센터", "베타AI"))
+    assert res.verdict == Verdict.CONDITIONAL
+    assert len(res.actions) == 3 and res.documents.policy_revision
 
 
 def test_vendor_a_approval_letter(db):

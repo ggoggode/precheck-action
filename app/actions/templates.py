@@ -22,7 +22,7 @@ from app.judgment.evidence import (
     PIPA_28_8,
     PIPA_30_1,
 )
-from app.schemas import Action, EvidenceWithLabel, Slots
+from app.schemas import Action, EvidenceWithLabel, Slots, Verdict
 
 
 @dataclass(frozen=True)
@@ -142,31 +142,77 @@ def _placeholders(slots: Slots, outcomes: list[RuleOutcome]) -> dict[str, str]:
     }
 
 
-def build_actions(slots: Slots, outcomes: list[RuleOutcome], evidences: list[EvidenceWithLabel]) -> tuple[list[Action], list[str]]:
-    """outcomes 순서대로 템플릿을 펼쳐 번호를 매긴다. 반환: (actions, warnings)."""
+# 최종 판정이 이 둘이면 아직 진행하기로 정해진 것이 아니다
+BLOCKING_VERDICTS = (Verdict.IMPOSSIBLE, Verdict.UNDETERMINED)
+
+CONFIRM_ACTION = "{item} 확인 후 다시 점검"
+FALLBACK_ACTION = "판정을 막은 사유를 담당자가 검토한 뒤 다시 점검"
+
+
+def actionable_outcomes(outcomes: list[RuleOutcome], overall: Verdict | None) -> list[RuleOutcome]:
+    """조치를 만들 때 쓸 쟁점 결과를 고른다.
+
+    최종 판정이 불가거나 판단 불가면 아직 진행하기로 정해진 것이 아니다.
+    그때는 진행을 전제로 한 조치(승인·동의 회신, 처리방침에 업체 추가 등)를 내면 안 된다.
+    그래서 가능·조건부 가능 쟁점의 조치는 빼고, 불가를 풀거나 확인·검토하는 데 필요한 쟁점만 남긴다.
+    판단 불가였던 건은 확인이 끝난 뒤 다시 점검하면 진행용 조치가 나온다.
+
+    쟁점이나 사내 조건의 종류와 무관하게 판정 값만 보고 고른다. 룰이 늘어도 이 함수는 고칠 필요가 없다.
+    """
+    if overall not in BLOCKING_VERDICTS:
+        return outcomes
+    return [o for o in outcomes if o.verdict in BLOCKING_VERDICTS]
+
+
+def build_actions(
+    slots: Slots,
+    outcomes: list[RuleOutcome],
+    evidences: list[EvidenceWithLabel],
+    overall: Verdict | None = None,
+    unresolved: list[str] | None = None,
+) -> tuple[list[Action], list[str]]:
+    """outcomes 순서대로 템플릿을 펼쳐 번호를 매긴다. 반환: (actions, warnings).
+
+    overall(최종 판정)이 불가·판단 불가면
+    - 진행용 조치를 빼고 (actionable_outcomes)
+    - unresolved(1번이 부족하다고 한 정보)마다 확인 조치를 넣고
+    - 그래도 비면 담당자 검토 조치를 하나 넣는다. 진행할 수 없는데 할 일이 없는 결과는 내지 않는다.
+    """
     values = _placeholders(slots, outcomes)
     available = {e.chunk_id for e in evidences}
     actions: list[Action] = []
     warnings: list[str] = []
     seen: set[str] = set()
-    for o in outcomes:
+
+    def add(text: str, ids: list[str]) -> None:
+        if text in seen:
+            return
+        seen.add(text)
+        actions.append(Action(step=len(actions) + 1, text=text, evidence_ids=ids))
+
+    for o in actionable_outcomes(outcomes, overall):
         for t in ACTION_TEMPLATES.get(o.condition_key, []):
-            text = t.text.format(**values)
-            if text in seen:
-                continue
-            seen.add(text)
             ids = list(t.evidence_ids)
             if evidences:
                 dropped = [i for i in ids if i not in available]
                 ids = [i for i in ids if i in available]
                 if dropped:
                     warnings.append(f"[조치] 2번 근거 목록에 없어 인용하지 않은 조문: {', '.join(dropped)}")
-            actions.append(Action(step=len(actions) + 1, text=text, evidence_ids=ids))
+            add(t.text.format(**values), ids)
+
+    if overall in BLOCKING_VERDICTS:
+        for item in unresolved or []:
+            add(CONFIRM_ACTION.format(item=item), [])
+        if not actions:
+            add(FALLBACK_ACTION, [])
     return actions, warnings
 
 
-def needs_policy_revision(outcomes: list[RuleOutcome]) -> bool:
+def needs_policy_revision(outcomes: list[RuleOutcome], overall: Verdict | None = None) -> bool:
+    """처리방침 개정 문구가 필요한가. 최종 판정이 불가·판단 불가면 업체를 올리기로 정해진 것이 아니므로 만들지 않는다."""
+    if overall in BLOCKING_VERDICTS:
+        return False
     return any(o.condition_key in POLICY_REVISION_KEYS for o in outcomes)
 
 
-__all__ = ["ACTION_TEMPLATES", "ActionTemplate", "build_actions", "needs_policy_revision", "resolve_evidence_ids"]
+__all__ = ["ACTION_TEMPLATES", "ActionTemplate", "BLOCKING_VERDICTS", "CONFIRM_ACTION", "FALLBACK_ACTION", "actionable_outcomes", "build_actions", "needs_policy_revision", "resolve_evidence_ids"]
