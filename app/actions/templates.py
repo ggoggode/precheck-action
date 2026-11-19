@@ -73,6 +73,10 @@ ACTION_TEMPLATES: dict[str, list[ActionTemplate]] = {
     "third_party.not_disclosed": [
         ActionTemplate("처리방침 제3자 제공 표에 {partner} 추가", (PIPA_30_1,), needs_policy_revision=True),
     ],
+    "third_party.not_registered": [
+        ActionTemplate("정보주체에게 제공받는 자({partner})·이용 목적·제공 항목·보유 기간을 알리고 제3자 제공 동의 받기", (PIPA_17_1,)),
+        ActionTemplate("처리방침 제3자 제공 표에 {partner} 추가", (PIPA_30_1,), needs_policy_revision=True),
+    ],
     "third_party.legal_only": [
         ActionTemplate("{partner}에 대한 제3자 제공 동의 범위(제공받는 자·목적·항목) 확인", (PIPA_17_1,)),
     ],

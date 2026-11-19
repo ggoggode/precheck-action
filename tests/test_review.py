@@ -182,6 +182,97 @@ def test_slot_conversion():
     assert convert(split).request.classification.issues == [Issue.RE_ENTRUSTMENT]
 
 
+# ---------- 1번 실제 응답으로 확인된 문제 (2026-11-19) ----------
+def test_unknown_origin_question_asks_about_origin_not_role(client):
+    """채울 슬롯이 data_origin이면 질문도 정보 출처를 물어야 한다."""
+    body = post(client, s1("B고객센터", "베타AI", data_origin=None))
+    assert body["missing"] == ["data_origin"]
+    assert "다른 회사에서 받은 정보" in body["question"]
+    assert "수탁자" not in body["question"]
+
+
+def _provide(name: str, relation: str | None, evidences: list[dict]) -> dict:
+    req = s1(name, None, counterparty_relation=relation, counterparty_use="own_use", purpose="event", purpose_detail=None)
+    req["classify_result"]["issues"] = [{"type": "provide"}]
+    req["classify_result"]["risk_factors"] = []
+    req["evidences"] = evidences
+    return req
+
+
+def test_whole_article_evidence_is_cited_for_its_paragraphs(client):
+    """1번이 조 전체(제17조)를 한 근거로 주면, 제17조 제1항을 요구하는 쟁점·조치에 그 근거를 인용한다."""
+    whole_17 = ev("PIPA:17", "제17조")
+    body = post(client, _provide("판매자X", "seller", [whole_17, ev("PIPA:26:1", "제26조 제1항")]))
+    issue = body["per_issue"][0]
+    assert issue["issue"] == "제3자 제공"
+    assert issue["evidence_ids"] == ["PIPA:17" + V]
+    assert "PIPA:17" + V in body["documents"]["reply"]
+    assert "PIPA-17-1" not in body["documents"]["reply"]
+
+
+def test_whole_article_evidence_for_network_act(client):
+    req = s1("D문자", None, counterparty_relation="vendor", purpose="marketing", purpose_detail=None)
+    req["classify_result"]["issues"] = [{"type": "ad_message"}]
+    req["classify_result"]["risk_factors"] = []
+    req["evidences"] = [ev("NETWORK_ACT:50", "제50조", law_area="network", title="정보통신망법")]
+    body = post(client, req)
+    assert body["per_issue"][0]["evidence_ids"] == ["NETWORK_ACT:50" + V]
+
+    # law_area가 빠져 와도 문서 코드(NETWORK_ACT)로 알아본다
+    req["evidences"] = [{"chunk_id": "NETWORK_ACT:50" + V, "source_type": "law", "status": "current", "binding": "mandatory"}]
+    assert post(client, req)["per_issue"][0]["evidence_ids"] == ["NETWORK_ACT:50" + V]
+
+
+def test_paragraph_evidence_wins_over_whole_article(client):
+    body = post(client, _provide("판매자X", "seller", [ev("PIPA:17", "제17조"), ev("PIPA:17:1", "제17조 제1항")]))
+    assert body["per_issue"][0]["evidence_ids"] == ["PIPA:17:1" + V]
+
+
+def test_whole_article_does_not_match_branch_article():
+    """제28조는 제28조의8이 아니다."""
+    from app.contract_adapter import convert_evidences
+
+    _, id_map, _ = convert_evidences([SpecEvidence.model_validate(ev("PIPA:28", "제28조"))])
+    assert id_map == {}
+    _, id_map, _ = convert_evidences([SpecEvidence.model_validate(ev("PIPA:28-8", "제28조의8"))])
+    assert id_map == {"PIPA-28-8-1": "PIPA:28-8" + V}
+
+
+def test_same_chunk_is_not_cited_twice(client):
+    """조 전체 근거 하나가 여러 항의 근거가 돼도 응답에는 한 번만 나온다."""
+    req = s1("G신규문자", None, counterparty_relation="vendor")
+    req["classify_result"]["issues"] = [{"type": "entrust"}]
+    req["classify_result"]["risk_factors"] = []
+    req["evidences"] = [ev("PIPA:26", "제26조")]
+    body = post(client, req)
+    ids = body["per_issue"][0]["evidence_ids"]
+    assert ids == ["PIPA:26" + V]
+    assert body["documents"]["reply"].count("- PIPA:26" + V) == 1
+
+
+def test_third_party_that_is_not_a_seller_is_not_looked_up_as_seller(client):
+    """입점 판매자가 아닌 제3자(제휴 카드사 등)는 '판매자 목록에 없다'고 되묻지 않고 동의·공개를 조건으로 건다."""
+    for relation in ("third_party", None):
+        body = post(client, _provide("제휴카드사", relation, EVIDENCES))
+        assert body["type"] == "result", body
+        assert body["verdict"] == "조건부 가능"
+        assert body["per_issue"][0]["internal"]["제공받는 자 등록"] == "미등록"
+        assert any("제3자 제공 동의" in a["text"] for a in body["actions"])
+        assert body["documents"]["policy_revision"] and "제휴카드사" in body["documents"]["policy_revision"]
+
+
+def test_unknown_seller_still_asks_back(client):
+    body = post(client, _provide("판매자Z", "seller", EVIDENCES))
+    assert body["type"] == "need_info"
+    assert body["missing"] == ["counterparty_name"]
+
+
+def test_relation_is_not_inferred_as_seller():
+    req = _provide("제휴카드사", None, EVIDENCES)
+    slots = convert(ReviewRequest.model_validate(req)).request.slots
+    assert slots.counterparty == CounterpartyType.THIRD_PARTY
+
+
 def test_internal_key():
     assert internal_key(SpecEvidence(chunk_id="PIPA:26:6" + V, article_key="PIPA:26:6")) == "PIPA-26-6"
     assert internal_key(SpecEvidence(chunk_id="PIPA:26:6" + V)) == "PIPA-26-6"
