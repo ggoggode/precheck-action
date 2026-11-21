@@ -139,7 +139,8 @@ def render_vendor_reply(ctx: DocContext) -> str | None:
 
 
 def render_policy_revision(ctx: DocContext) -> str | None:
-    if not needs_policy_revision(ctx.evaluation.outcomes):
+    # 최종 판정이 불가·판단 불가면 업체를 처리방침에 추가하기로 정해진 것이 아니므로 개정 문구도 만들지 않는다
+    if not needs_policy_revision(ctx.evaluation.outcomes, ctx.verdict):
         return None
     slots = ctx.slots
     rows: list[tuple[str, str, str, str]] = []  # (구분, 업체, 업무/목적, 항목)

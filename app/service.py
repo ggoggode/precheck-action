@@ -33,7 +33,9 @@ def to_response(req: JudgeRequest, ev: Evaluation, polisher: Polisher | None = N
     if ev.is_need_info:
         return NeedInfo(missing=ev.missing, question=ev.need_info or "", branches=ev.branches, lookups=ev.lookups)
 
-    actions, action_warnings = build_actions(req.slots, ev.outcomes, req.evidences)
+    actions, action_warnings = build_actions(
+        req.slots, ev.outcomes, req.evidences, overall=ev.verdict, unresolved=req.classification.insufficient
+    )
     ev.warnings.extend(w for w in action_warnings if w not in ev.warnings)
 
     ctx = DocContext(slots=req.slots, evaluation=ev, actions=actions, evidences=req.evidences)
