@@ -30,13 +30,13 @@ AWS에서는 같은 이미지를 ECS/EC2에 올리고 `DATABASE_URL`만 RDS로 �
 | 경로 | 역할 |
 | --- | --- |
 | `app/schemas/` | 세 파트가 공유하는 Pydantic 모델 (슬롯, classification, 근거, result/need_info) |
-| `app/db/` | SQLAlchemy 모델 7종, 세션, 가상 사내 데이터 시드 (`alembic/`에 마이그레이션) |
+| `app/db/` | SQLAlchemy 모델 9종, 세션, 가상 사내 데이터 시드 (`alembic/`에 마이그레이션) |
 | `app/lookup/` | 사내 조회 함수 6종, 쟁점→조회 룰 매핑, Tool Calling용 도구 정의·디스패처 |
 | `app/judgment/` | 쟁점별 룰, 판정 결합(불가 > 판단 불가 > 조건부 가능 > 가능), need_info·갈래별 결론, 근거 대조 |
 | `app/actions/` | 조치 템플릿(쟁점×사내 조건), 문서 3종 생성 + 생성 후 검증, 선택적 LLM 문장 다듬기 |
 | `app/service.py` | 진입점 `judge(db, request)` → `JudgeResult` 또는 `NeedInfo` |
-| `app/history/` | 판정 이력 저장, 쟁점 유형별 집계 |
-| `app/api/` | FastAPI (`/judge`, `/history`, `/stats/issues`, `/internal/*`, `/tools/*`) |
+| `app/history/` | 판정 이력 저장, 쟁점 유형별 집계, 검토별 담당자 처리 기록(처리 상태·최종 판정·요청자·메모) |
+| `app/api/` | FastAPI (`/judge`, `/history`, `/reviews/*`, `/stats/issues`, `/internal/*`, `/tools/*`) |
 | `app/demo_scenarios.py` | 대표 시나리오 ①②③ 입력 빌더 (테스트·평가·데모 공용) |
 | `evals/` | 사내 맞춤 평가 (계약 3종·동의 그룹 변형, 7개 지표, 연동 on/off 비교) |
 
@@ -105,6 +105,24 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 - [ ] (2번) `/review` 요청 봉투 키 이름 (`slots` / `classify_result` / `evidences`), 응답 형식(한글 판정 값) 수용 여부
 - [ ] (1번) `risk_factors` 코드 전체 목록 (`RISK_CODES`는 임시)
 - [ ] (1번) `article_key` 표기 규칙: '제28조의8', 정보통신망법 접두어, 근거 단위(조/항/호)
+
+## 담당자 처리 기록 (`/reviews`)
+
+검토 한 건(세션)에 담당자가 남기는 처리 상태·최종 판정, 요청자, 메모를 저장한다. 판정 이력과는 `session_id`로 묶이고, 판정 이력이 아직 없는 세션(되묻기 중)에도 남길 수 있다.
+
+| API | 내용 |
+| --- | --- |
+| `GET /reviews` | 처리 기록이나 메모가 있는 검토 전체 |
+| `GET /reviews/{session_id}` | 한 건. 기록이 없으면 빈 기록(`process: null`, `memos: []`) |
+| `PUT /reviews/{session_id}/process` | `{status, final_verdict, saved_by}` 저장. 저장 시각은 서버가 넣는다 |
+| `PUT /reviews/{session_id}/requester` | `{requester}` 저장. 비우면 지운다 |
+| `GET` / `POST /reviews/{session_id}/memos` | 메모 목록(오래된 것부터) / 추가 `{author, text, tag}` |
+
+- `status`: `답변 대기` / `검토 중` / `요청자 확인 중` / `답변 완료`. 저장한 적이 없으면 `process`가 `null`이고 답변 대기로 본다.
+- `final_verdict`: 판정 값(`가능` / `조건부 가능` / `불가` / `판단 불가`) 또는 `null`.
+- `tag`: `확인 필요` / `승인 근거` / `참고`.
+- `GET /history`의 각 기록에 `process_status`, `final_verdict`, `requester`가 함께 나온다. `?status=`(여러 번 가능), `?q=`(질문·요청자·상대 업체), `?offset=`으로 거르고 넘긴다.
+- 로컬 SQLite는 서버를 다시 켜면 새 테이블이 만들어진다. PostgreSQL은 `alembic upgrade head`.
 
 ## 설정 (.env)
 

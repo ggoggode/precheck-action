@@ -31,10 +31,15 @@ def save_log(db: Session, req: JudgeRequest, res: JudgeResult | NeedInfo) -> Jud
     return log
 
 
-def list_logs(db: Session, session_id: str | None = None, limit: int = 50) -> list[JudgmentLog]:
-    stmt = select(JudgmentLog).order_by(JudgmentLog.created_at.desc(), JudgmentLog.id.desc()).limit(limit)
+def list_logs(db: Session, session_id: str | None = None, limit: int | None = 50, offset: int = 0) -> list[JudgmentLog]:
+    """최신순. limit이 None이면 전부."""
+    stmt = select(JudgmentLog).order_by(JudgmentLog.created_at.desc(), JudgmentLog.id.desc())
     if session_id:
         stmt = stmt.where(JudgmentLog.session_id == session_id)
+    if offset:
+        stmt = stmt.offset(offset)
+    if limit is not None:
+        stmt = stmt.limit(limit)
     return list(db.scalars(stmt).all())
 
 
