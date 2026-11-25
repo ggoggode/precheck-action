@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.db import create_all
 
-from .routes import history, internal, judge, review, tools
+from .routes import history, internal, judge, review, reviews, tools
 
 
 @asynccontextmanager
@@ -41,6 +41,7 @@ if _cors_origins:
 app.include_router(judge.router)
 app.include_router(review.router)
 app.include_router(history.router)
+app.include_router(reviews.router)
 app.include_router(internal.router)
 app.include_router(tools.router)
 
