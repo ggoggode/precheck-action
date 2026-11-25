@@ -9,6 +9,8 @@
 | policy_disclosures | 처리방침 공개 현황 (수탁자·재수탁자·제공받는 자) |
 | consents | 고객 동의 현황 (수집 경로별) |
 | judgment_logs | 판정 이력 |
+| review_processes | 검토(세션)별 담당자 처리: 처리 상태, 최종 판정, 요청자 |
+| review_memos | 검토(세션)별 담당자 메모 |
 """
 from __future__ import annotations
 
@@ -119,4 +121,35 @@ class JudgmentLog(Base):
     per_issue: Mapped[list] = mapped_column(JSON, default=list)
     response: Mapped[dict] = mapped_column(JSON, default=dict)
     internal_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class ReviewProcess(Base):
+    """검토 한 건(세션)에 담당자가 남기는 처리 기록. 판정 이력과는 session_id로 묶인다.
+
+    되묻기 중이라 판정 이력이 아직 없는 세션에도 요청자를 남길 수 있어 judgment_logs를 참조하지 않는다.
+    """
+
+    __tablename__ = "review_processes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    requester: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, comment="누가 물어봤는지 (예: 마케팅팀 홍길동)")
+    status: Mapped[Optional[str]] = mapped_column(
+        String(20), nullable=True, index=True, comment="답변 대기 / 검토 중 / 요청자 확인 중 / 답변 완료. None이면 아직 저장 전(답변 대기)"
+    )
+    final_verdict: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, comment="담당자가 정한 최종 판정")
+    saved_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, comment="처리 상태를 저장한 사람")
+    saved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, comment="처리 상태를 저장한 시각")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class ReviewMemo(Base):
+    __tablename__ = "review_memos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(100), index=True)
+    author: Mapped[str] = mapped_column(String(100))
+    text: Mapped[str] = mapped_column(Text)
+    tag: Mapped[str] = mapped_column(String(20), comment="확인 필요 / 승인 근거 / 참고")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
