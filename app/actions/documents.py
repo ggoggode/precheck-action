@@ -101,7 +101,7 @@ def render_vendor_reply(ctx: DocContext) -> str | None:
             body.append("- 위탁 계약의 재위탁 금지 조항 개정 협의")
         if ai and ai.verdict == Verdict.IMPOSSIBLE:
             body.append("- 당사 고객 정보의 모델 학습 이용 금지")
-        body += ["", "주식회사 D 개인정보보호팀"]
+        body += ["", "주식회사 꼬꼬마켓 개인정보보호팀"]
         return "\n".join(body)
 
     if overall == Verdict.UNDETERMINED:
@@ -114,7 +114,7 @@ def render_vendor_reply(ctx: DocContext) -> str | None:
                 "■ 확인 요청 사항",
                 *[f"- {m}" for m in ctx.evaluation.missing],
                 "",
-                "주식회사 D 개인정보보호팀",
+                "주식회사 꼬꼬마켓 개인정보보호팀",
             ]
         )
 
@@ -133,7 +133,7 @@ def render_vendor_reply(ctx: DocContext) -> str | None:
         f"- {sub}에 대한 관리·감독 계획(접근 권한, 보관 기간, 파기 확인)을 회신일로부터 14일 내 제출",
         "- 재수탁 계약서 사본 제출 및 당사 처리방침 재수탁자 공개에 협조",
         "",
-        "주식회사 D 개인정보보호팀",
+        "주식회사 꼬꼬마켓 개인정보보호팀",
     ]
     return "\n".join(body)
 
