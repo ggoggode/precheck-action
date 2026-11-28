@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from app.lookup import InternalContext
+from app.purpose import purpose_matches
 from app.schemas import (
     AiTraining,
     Branch,
@@ -160,10 +161,7 @@ def rule_entrustment(inp: RuleInput) -> RuleOutcome:
 
 # ---------- 제3자 제공 ----------
 def _purpose_matches(requested: Optional[str], allowed: list[str]) -> bool:
-    if not requested:
-        return False
-    r = requested.replace(" ", "")
-    return any(a.replace(" ", "") in r or r in a.replace(" ", "") for a in allowed)
+    return purpose_matches(requested, allowed)
 
 
 def rule_third_party(inp: RuleInput) -> RuleOutcome:
@@ -270,7 +268,7 @@ def rule_ai_training(inp: RuleInput) -> RuleOutcome:
         "계약상 AI 학습": ("허용" if allowed else "불가") if allowed is not None else "미확인",
     }
     if slots.ai_training == AiTraining.NO:
-        out.verdict, out.condition_key = Verdict.POSSIBLE, "ai_training.allowed"
+        out.verdict, out.condition_key = Verdict.POSSIBLE, "ai_training.not_used"
         out.reason = "상담 내용을 AI 학습에 쓰지 않으므로 목적 외 이용 쟁점이 없다."
         return out
     if slots.ai_training == AiTraining.UNKNOWN:
