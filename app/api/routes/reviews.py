@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_principal
 from app.db import get_session
 from app.db.models import ReviewMemo, ReviewProcess
 from app.history import (
@@ -24,7 +25,7 @@ from app.history import (
 )
 from app.schemas import Verdict
 
-router = APIRouter(prefix="/reviews", tags=["reviews"])
+router = APIRouter(prefix="/reviews", tags=["reviews"], dependencies=[Depends(current_principal)])
 
 
 class ProcessOut(BaseModel):

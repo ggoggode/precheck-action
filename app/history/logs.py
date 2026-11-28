@@ -11,7 +11,7 @@ from app.db.models import JudgmentLog
 from app.schemas import JudgeRequest, JudgeResult, NeedInfo
 
 
-def save_log(db: Session, req: JudgeRequest, res: JudgeResult | NeedInfo) -> JudgmentLog:
+def save_log(db: Session, req: JudgeRequest, res: JudgeResult | NeedInfo, created_by: str | None = None) -> JudgmentLog:
     is_result = isinstance(res, JudgeResult)
     log = JudgmentLog(
         session_id=req.session_id,
@@ -24,6 +24,7 @@ def save_log(db: Session, req: JudgeRequest, res: JudgeResult | NeedInfo) -> Jud
         per_issue=[p.model_dump(mode="json") for p in res.per_issue] if is_result else [],
         response=res.model_dump(mode="json"),
         internal_enabled=res.internal_enabled if is_result else True,
+        created_by=created_by,
     )
     db.add(log)
     db.commit()

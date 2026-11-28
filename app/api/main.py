@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.db import create_all
 
-from .routes import history, internal, judge, review, reviews, tools
+from .routes import admin, auth, history, internal, judge, review, reviews, tools
 
 
 @asynccontextmanager
@@ -28,16 +28,19 @@ app = FastAPI(
 )
 
 # 프론트(브라우저)가 이력·사내 현황 API를 직접 부를 수 있게 한다. 허용 주소는 CORS_ALLOWED_ORIGINS.
-# 로그인·쿠키가 없으므로 allow_credentials 는 켜지 않는다.
+# 로그인 쿠키를 함께 보내야 하므로 allow_credentials를 켠다 (허용 주소는 와일드카드 없이 적는다).
 _cors_origins = get_settings().cors_origins
 if _cors_origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_cors_origins,
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
 
+app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(judge.router)
 app.include_router(review.router)
 app.include_router(history.router)

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_principal
 from app.db import get_session
 from app.db.models import Consent, Partner, Vendor
 from app.lookup.functions import (
@@ -16,7 +17,7 @@ from app.lookup.functions import (
     get_vendor_contract,
 )
 
-router = APIRouter(prefix="/internal", tags=["internal"])
+router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(current_principal)])
 
 
 def _or_404(result):

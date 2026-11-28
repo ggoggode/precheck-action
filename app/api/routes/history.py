@@ -5,11 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_principal
 from app.db import get_session
 from app.db.models import JudgmentLog, ReviewProcess
 from app.history import ProcessStatus, list_logs, processes_by_session, stats_by_issue, status_of
 
-router = APIRouter(tags=["history"])
+router = APIRouter(tags=["history"], dependencies=[Depends(current_principal)])
 
 
 class IssueVerdict(BaseModel):

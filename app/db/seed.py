@@ -18,7 +18,10 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from .base import create_all, session_scope
-from .models import Consent, Partner, PolicyDisclosure, Subcontractor, Vendor, VendorContract
+from app.auth import ADMIN, MANAGER, hash_password
+from app.config import get_settings
+
+from .models import Consent, Partner, PolicyDisclosure, Subcontractor, User, Vendor, VendorContract
 
 VENDORS: list[dict] = [
     {
@@ -110,8 +113,16 @@ CONSENTS: list[dict] = [
 ]
 
 
+# 시연 계정. 비밀번호는 모두 SEED_PASSWORD. 관리자는 계정·사내 데이터를 관리하고, 담당자는 검토한다
+USERS: list[dict] = [
+    {"employee_no": "KK0001", "name": "최관리", "dept": "정보시스템팀", "role": ADMIN},
+    {"employee_no": "KK1001", "name": "김보안", "dept": "개인정보보호팀", "role": MANAGER},
+    {"employee_no": "KK1002", "name": "이영희", "dept": "개인정보보호팀", "role": MANAGER},
+]
+
+
 def _clear(db: Session) -> None:
-    for model in (Subcontractor, VendorContract, Vendor, Partner, PolicyDisclosure, Consent):
+    for model in (Subcontractor, VendorContract, Vendor, Partner, PolicyDisclosure, Consent, User):
         db.execute(delete(model))
 
 
@@ -139,6 +150,9 @@ def seed(db: Session, *, reset: bool = True) -> None:
         db.add(PolicyDisclosure(**d))
     for c in CONSENTS:
         db.add(Consent(**c))
+    password = get_settings().seed_password
+    for u in USERS:
+        db.add(User(**u, password_hash=hash_password(password)))
     db.flush()
 
 
@@ -146,7 +160,7 @@ def main() -> None:
     create_all()
     with session_scope() as db:
         seed(db)
-    print(f"seeded: vendors={len(VENDORS)} partners={len(PARTNERS)} disclosures={len(POLICY_DISCLOSURES)} consents={len(CONSENTS)}")
+    print(f"seeded: vendors={len(VENDORS)} partners={len(PARTNERS)} disclosures={len(POLICY_DISCLOSURES)} consents={len(CONSENTS)} users={len(USERS)}")
 
 
 if __name__ == "__main__":
