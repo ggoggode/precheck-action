@@ -52,3 +52,10 @@ def test_tool_dispatch(db):
     assert out["found"] and out["roles"] == ["수탁자"]
     out2 = call_tool(db, "get_consent_status", {"collection_channel": None, "purpose": "마케팅"})
     assert out2["consented_channels"] == ["회원가입", "이벤트 응모"]
+
+
+def test_third_party_consent_ignores_filler_words(db):
+    """동의 조회도 판정 룰과 같은 기준으로 목적을 비교한다 ("교환 처리" = 동의 목적 "주문 상품 배송·교환")."""
+    from app.lookup.functions import get_consent_status
+    assert get_consent_status(db, purpose="교환 처리")["any_consented"]
+    assert not get_consent_status(db, purpose="신상품 홍보")["any_consented"]

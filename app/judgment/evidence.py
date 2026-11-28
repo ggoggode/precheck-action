@@ -46,6 +46,7 @@ CONDITION_EVIDENCE: dict[str, list[str]] = {
     "overseas.unknown": [PIPA_28_8],
     # AI 학습 활용
     "ai_training.prohibited": [PIPA_18_1, PIPA_26_1],
+    "ai_training.not_used": [PIPA_26_1],  # 학습에 안 씀: 위탁 문서의 목적 외 처리 금지로 충분
     "ai_training.allowed": [PIPA_15_1, PIPA_26_1],
     "ai_training.unknown": [PIPA_18_1],
     # 광고성 정보

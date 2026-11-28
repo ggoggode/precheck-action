@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Consent, Partner, PolicyDisclosure, Subcontractor, Vendor, VendorContract
+from app.purpose import purpose_matches
 from app.schemas import LookupRecord
 
 
@@ -137,7 +138,7 @@ def get_consent_status(
         if purpose == "마케팅":
             consented = c.marketing_consent
         else:
-            consented = any(_norm(purpose) in _norm(p) or _norm(p) in _norm(purpose) for p in (c.third_party_purposes or []))
+            consented = purpose_matches(purpose, c.third_party_purposes or [])
         channels.append(
             {
                 "collection_channel": c.collection_channel,

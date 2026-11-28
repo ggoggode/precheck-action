@@ -5,13 +5,13 @@
 
 아직 확정되지 않아 임시로 둔 것 (README '다른 파트에 확인할 것' 참고):
 - 확장 슬롯 이름 (counterparty_name 등)            → 2번과 확정
-- risk_factor 코드 목록 (RISK_CODES)                → 1번에게 전체 목록 받기
+- risk_factor 코드 목록 (RISK_CODES)                → 1번 kb schemas/enums.py RiskFactor 기준
 - article_key 표기 규칙 ('제28조의8', 정보통신망법)  → 1번과 확정
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -53,9 +53,21 @@ ISSUE_TYPES: dict[str, Issue] = {
 }
 # 사내 룰이 없는 처리 유형. 경고만 남기고 판정에서 제외한다.
 ISSUE_TYPES_NO_RULE = {"collect_use"}
+# 화면·경고문에 쓰는 처리 유형 이름 (코드를 그대로 보여 주지 않는다)
+ISSUE_TYPE_LABEL: dict[str, str] = {**{k: v.value for k, v in ISSUE_TYPES.items()}, "collect_use": "수집 목적 내 이용"}
 
-# 임시: 1번 risk_factor 코드 전체 목록을 받으면 교체한다. 모르는 코드는 경고만 남긴다.
+
+def _issue_label(code: Optional[str]) -> str:
+    return ISSUE_TYPE_LABEL.get(code or "", str(code))
+
+# 1번 risk_factor 코드 → 내부 위험 요인. 1번 kb schemas/enums.py RiskFactor 기준.
+# 모르는 코드는 경고만 남긴다.
 RISK_CODES: dict[str, RiskFactor] = {
+    # 1번 코드
+    "sensitive_data": RiskFactor.SENSITIVE_INFO,
+    "minor": RiskFactor.MINOR_UNDER_14,
+    "regulated_sector": RiskFactor.SPECIAL_SECTOR,
+    # 호환용 코드
     "ai_use": RiskFactor.AI_USE,
     "ai_training": RiskFactor.AI_TRAINING,
     "foreign_storage": RiskFactor.OVERSEAS_STORAGE,
@@ -64,8 +76,15 @@ RISK_CODES: dict[str, RiskFactor] = {
     "special_sector": RiskFactor.SPECIAL_SECTOR,
     "sensitive_info": RiskFactor.SENSITIVE_INFO,
 }
-# 사내 조회로 직접 확인하므로 따로 반영하지 않는 코드
-RISK_CODES_IGNORED = {"no_ad_consent"}
+# 판정에 이미 반영되므로 따로 위험 요인으로 쓰지 않는 코드
+RISK_CODES_IGNORED = {
+    "no_ad_consent",          # 사내 마케팅 동의 현황을 직접 조회한다
+    "recipient_own_purpose",  # 제3자 제공 쟁점과 상대방 용도(counterparty_use)로 이미 판정한다
+}
+# 사내 룰은 없지만 담당자에게 알려야 하는 코드
+RISK_NOTES: dict[str, str] = {
+    "bundled_consent": "여러 동의를 한꺼번에 받은 것으로 보인다. 동의 항목을 구분해 받았는지 확인이 필요하다.",
+}
 
 BINDINGS: dict[str, Binding] = {
     "mandatory": Binding.MANDATORY,
@@ -111,6 +130,7 @@ SLOT_LABEL = {
     "storage_location": "보관 위치",
     "ai_training": "AI 학습",
     "counterparty_relation": "상대방과의 관계",
+    "purpose_relation": "당초 수집 목적과의 관련성",
 }
 VALUE_LABEL = {
     "our_member": "우리 회원 정보",
@@ -126,6 +146,9 @@ VALUE_LABEL = {
     "domestic": "국내",
     "yes": "함",
     "no": "안 함",
+    "covered": "당초 목적에 포함",
+    "related": "당초 목적과 관련",
+    "unrelated": "당초 목적과 무관",
 }
 # 내부 슬롯 이름 → 2번이 되물을 때 쓰는 슬롯 이름
 MISSING_NAME = {"our_role": "data_origin", "data_source": "data_origin", "issues": "issue_type", "purpose": "counterparty_use"}
@@ -295,6 +318,7 @@ class Converted:
     id_map: dict[str, str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     undetermined: list[SpecIssue] = field(default_factory=list)  # type이 null이고 branches가 있는 쟁점
+    undetermined_notes: list[str] = field(default_factory=list)  # 위 쟁점 때문에 insufficient에 넣은 문구
 
 
 def _describe_if(cond: dict) -> str:
@@ -307,6 +331,7 @@ def convert(spec: ReviewRequest) -> Converted:
     warnings: list[str] = []
     issues: list[Issue] = []
     undetermined: list[SpecIssue] = []
+    undetermined_notes: list[str] = []
     insufficient: list[str] = []
 
     for it in cls.issues:
@@ -314,17 +339,17 @@ def convert(spec: ReviewRequest) -> Converted:
         if code is None:
             if it.branches:
                 undetermined.append(it)
-                kinds = " / ".join(
-                    ISSUE_TYPES[b.type].value if b.type in ISSUE_TYPES else str(b.type) for b in it.branches
-                )
-                insufficient.append(f"처리 유형 미확정 ({kinds})")
+                kinds = " / ".join(dict.fromkeys(_issue_label(b.type) for b in it.branches))
+                note = f"처리 유형 미확정 ({kinds})"
+                insufficient.append(note)
+                undetermined_notes.append(note)
             else:
                 insufficient.append("처리 유형 미확정")
         elif code in ISSUE_TYPES:
             if ISSUE_TYPES[code] not in issues:
                 issues.append(ISSUE_TYPES[code])
         elif code in ISSUE_TYPES_NO_RULE:
-            warnings.append(f"처리 유형 '{code}'은(는) 사내 판정 룰이 없어 제외했다.")
+            warnings.append(f"처리 유형 '{_issue_label(code)}'은(는) 사내 판정 룰이 없어 제외했다.")
         else:
             warnings.append(f"알 수 없는 처리 유형 '{it.type}'을(를) 제외했다.")
 
@@ -334,6 +359,8 @@ def convert(spec: ReviewRequest) -> Converted:
         if code in RISK_CODES:
             if RISK_CODES[code] not in risks:
                 risks.append(RISK_CODES[code])
+        elif code in RISK_NOTES:
+            warnings.append(f"담당자 확인 필요: {RISK_NOTES[code]}")
         elif code not in RISK_CODES_IGNORED:
             warnings.append(f"알 수 없는 risk_factor 코드 '{r}'을(를) 반영하지 않았다.")
 
@@ -359,7 +386,8 @@ def convert(spec: ReviewRequest) -> Converted:
         evidences=evidences,
         internal_enabled=spec.internal_enabled,
     )
-    return Converted(request=request, id_map=id_map, warnings=warnings, undetermined=undetermined)
+    return Converted(request=request, id_map=id_map, warnings=warnings, undetermined=undetermined,
+                     undetermined_notes=undetermined_notes)
 
 
 # ---------------- 출구: 근거 아이디·슬롯 이름 되돌리기 ----------------
@@ -459,7 +487,7 @@ def _evaluate_branches(db: Session, spec: ReviewRequest, undetermined: list[Spec
             ]
             vconv = convert(variant)
             vres = judge(db, vconv.request, NoopPolisher())
-            kind = ISSUE_TYPES[b.type].value if b.type in ISSUE_TYPES else str(b.type)
+            kind = _issue_label(b.type)
             condition = f"{_describe_if(b.if_)} → {kind}"
             if isinstance(vres, NeedInfo):
                 asks.append(finalize(vres, vconv))  # type: ignore[arg-type]
@@ -469,11 +497,61 @@ def _evaluate_branches(db: Session, spec: ReviewRequest, undetermined: list[Spec
     return branches, asks, keys
 
 
+REUSE_SLOT = "purpose_relation"
+REUSE_RESOLVED_NOTE = (
+    "보유 고객 정보를 광고에 다시 쓰는 요청이라, 마케팅 수신 동의를 받은 경로의 고객에게는 "
+    "동의받은 목적 안의 이용으로 보았다 (동의 없는 경로는 발송 대상에서 제외)."
+)
+REUSE_NO_CONSENT_NOTE = (
+    "보유 고객 정보를 광고에 다시 쓰는 요청인데 해당 경로에 마케팅 수신 동의가 없어, "
+    "수집 목적 밖의 이용으로 보았다. 마케팅 수신 동의를 먼저 받은 고객에게만 보낼 수 있다."
+)
+
+
+def _is_reuse_issue(it: SpecIssue) -> bool:
+    return bool(it.branches) and all(set(b.if_) == {REUSE_SLOT} for b in it.branches)
+
+
+def _resolve_reuse_by_consent(
+    db: Session, conv: Converted, polisher: Polisher | None
+) -> tuple[JudgeRequest, JudgeResult] | None:
+    """보유 고객 정보를 광고에 다시 쓰는 갈래(purpose_relation)를 사내 마케팅 동의 현황으로 확정한다.
+
+    1번은 이 갈래를 '3번이 사내 데이터로 정한다'고 넘긴다 (kb slot_glossary: purpose_relation은 항상 분기).
+    마케팅 수신 동의를 받은 경로가 있으면 그 고객에게 보내는 광고는 동의받은 목적 안의 이용(covered)이고,
+    동의 없는 경로를 빼는 것은 광고성 정보 판정이 조건으로 붙인다.
+    동의 경로가 하나도 없으면 수집 목적 밖의 이용(unrelated)이라 동의를 먼저 받아야 한다 — 광고성 정보 판정이
+    이미 '동의 먼저'를 조건으로 붙이므로(marketing.none) 그 판정으로 확정한다.
+    광고 쟁점이 없거나(통계·분석 등), 다른 갈래가 섞였거나, 수집 경로를 몰라 동의 현황을 못 보면 확정하지 않는다(None).
+    """
+    if not conv.undetermined or not all(_is_reuse_issue(it) for it in conv.undetermined):
+        return None
+    if Issue.MARKETING not in conv.request.classification.issues:
+        return None
+    req = conv.request.model_copy(deep=True)
+    req.classification.insufficient = [i for i in req.classification.insufficient if i not in conv.undetermined_notes]
+    res = judge(db, req, polisher)
+    if not isinstance(res, JudgeResult):
+        return None
+    marketing = next((p for p in res.per_issue if p.issue == Issue.MARKETING), None)
+    if marketing is None or "마케팅 동의 보유 경로" not in marketing.internal:
+        return None  # 수집 경로를 몰라 동의 현황을 볼 수 없음 → 갈래 평가(되묻기)로
+    consented = marketing.internal["마케팅 동의 보유 경로"] != "없음"
+    res = finalize(res, replace(conv, request=req, undetermined=[], undetermined_notes=[]))
+    if isinstance(res, JudgeResult):
+        res.warnings.append(REUSE_RESOLVED_NOTE if consented else REUSE_NO_CONSENT_NOTE)
+    return req, res
+
+
 def review(db: Session, spec: ReviewRequest, polisher: Polisher | None = None) -> tuple[JudgeRequest, JudgeResult | NeedInfo]:
     """명세서 형식 요청을 판정한다. 반환: (이력 저장용 내부 요청, 응답)."""
     conv = convert(spec)
     if not conv.undetermined:
         return conv.request, finalize(judge(db, conv.request, polisher), conv)
+
+    resolved = _resolve_reuse_by_consent(db, conv, polisher)
+    if resolved is not None:
+        return resolved
 
     branches, asks, keys = _evaluate_branches(db, spec, conv.undetermined)
     # 어느 갈래로 가도 같은 정보가 없어 판정을 못 하면, 그 정보부터 되묻는다

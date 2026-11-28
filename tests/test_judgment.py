@@ -126,3 +126,23 @@ def test_internal_disabled_legal_only(db):
     ev = evaluate(db, req)
     assert ev.lookups == [] and ev.internal_enabled is False
     assert _issue(ev, Issue.RE_ENTRUSTMENT).verdict == Verdict.CONDITIONAL
+
+
+def test_purpose_match_ignores_filler_words():
+    from app.judgment.rules import _purpose_matches
+    allowed = ["주문 상품 배송·교환"]
+    assert _purpose_matches("교환 처리", allowed)
+    assert _purpose_matches("배송", allowed)
+    assert not _purpose_matches("신상품 홍보", allowed)
+    assert not _purpose_matches("리뷰 이벤트", allowed)
+    assert not _purpose_matches("처리", allowed)  # 일반어만 남으면 비교하지 않는다
+    assert _purpose_matches("교환 상품 회수", allowed)  # 동의 목적의 행위 낱말(교환)이 들어 있음
+    assert not _purpose_matches("상품 홍보", allowed)  # 일반어(상품)만 겹치면 다른 목적
+    assert not _purpose_matches("주문 알림", allowed)
+    assert _purpose_matches("A/S 일정 안내", ["A/S 안내"])
+
+
+def test_ai_training_not_used_cites_entrustment_document_rule(db):
+    """학습에 안 쓰면 근거는 위탁 문서의 목적 외 처리 금지(제26조 제1항)."""
+    from app.judgment.evidence import CONDITION_EVIDENCE
+    assert CONDITION_EVIDENCE["ai_training.not_used"] == ["PIPA-26-1"]

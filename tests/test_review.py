@@ -116,8 +116,8 @@ def test_unknown_codes_do_not_reject_request(client):
     body = post(client, req)
     assert body["verdict"] == "조건부 가능"
     joined = " ".join(body["warnings"])
-    assert "brand_new_code" in joined and "collect_use" in joined
-    assert "no_ad_consent" not in joined
+    assert "brand_new_code" in joined and "수집 목적 내 이용" in joined
+    assert "no_ad_consent" not in joined and "collect_use" not in joined
 
 
 def test_invalid_evidence_is_not_cited(client):
@@ -304,3 +304,67 @@ def test_internal_key():
     assert internal_key(SpecEvidence(chunk_id="x", article_key="PIPA:28의8:1")) == "PIPA-28-8-1"
     assert internal_key(SpecEvidence(chunk_id="x", article_key="NETWORK:50:1", law_area="network", source_type="law")) == "ICNA-50-1"
     assert internal_key(SpecEvidence(chunk_id="GUIDE:위탁안내서:3-2", source_type="guide")) is None
+
+
+def test_kb_risk_codes_are_understood(client):
+    """1번(kb) RiskFactor 코드: 판정에 반영되는 코드는 알 수 없는 코드로 경고하지 않는다."""
+    req = s1("판매자X", None, counterparty_relation="seller", counterparty_use="own_use", purpose="event", purpose_detail=None)
+    req["classify_result"]["issues"] = [{"type": "provide"}]
+    req["classify_result"]["risk_factors"] = ["recipient_own_purpose", "bundled_consent"]
+    body = post(client, req)
+    joined = " ".join(body["warnings"])
+    assert body["verdict"] == "불가"
+    assert "알 수 없는 risk_factor" not in joined
+    assert "동의 항목을 구분해" in joined
+
+
+def test_sensitive_data_code_asks_for_review(client):
+    req = s1("B고객센터", "베타AI")
+    req["classify_result"]["risk_factors"] = ["sensitive_data"]
+    body = post(client, req)
+    assert body["verdict"] == "판단 불가"
+    assert any("민감정보" in w for w in body["warnings"])
+
+
+REUSE_BRANCHES = [
+    {"if": {"purpose_relation": "covered"}, "type": "collect_use"},
+    {"if": {"purpose_relation": "related"}, "type": "collect_use"},
+    {"if": {"purpose_relation": "unrelated"}, "type": "extra_purpose"},
+]
+
+
+def test_reuse_for_ads_is_resolved_by_marketing_consent(client):
+    """보유 회원 정보를 광고에 다시 쓰는 갈래는 사내 마케팅 동의 현황으로 확정한다 (판단 불가로 두지 않는다)."""
+    req = s1("D문자", None, counterparty_relation="vendor", purpose="marketing", purpose_detail=None)
+    req["classify_result"]["risk_factors"] = []
+    req["classify_result"]["issues"] = [{"type": "ad_message"}, {"type": None, "branches": REUSE_BRANCHES}]
+    body = post(client, req)
+    assert body["verdict"] == "조건부 가능"
+    assert body["branches"] == []
+    assert "purpose_relation" not in body["missing"]
+    assert any("동의받은 목적 안의 이용" in w for w in body["warnings"])
+
+
+def test_reuse_for_ads_without_consent_needs_consent_first(client):
+    """마케팅 동의가 없는 경로(비회원 주문) 고객에게 광고하면 수집 목적 밖의 이용 → 동의를 먼저 받는 조건부 가능."""
+    req = s1(None, None, counterparty="none", counterparty_relation=None, purpose="marketing", purpose_detail=None,
+             collection_channel="비회원 주문")
+    req["classify_result"]["risk_factors"] = []
+    req["classify_result"]["issues"] = [{"type": "ad_message"}, {"type": None, "branches": REUSE_BRANCHES}]
+    body = post(client, req)
+    assert body["verdict"] == "조건부 가능"
+    assert body["branches"] == []
+    assert any("동의를 먼저 받은" in w for w in body["warnings"])
+    assert not any("동의받은 목적 안의 이용" in w for w in body["warnings"])
+
+
+def test_reuse_without_ads_keeps_branches_with_korean_labels(client):
+    """광고가 아닌 재이용(통계 등)은 사내 데이터로 정할 수 없어 갈래를 남긴다. 코드 대신 한글 이름을 쓴다."""
+    req = s1("B고객센터", "베타AI", purpose="analytics", purpose_detail=None)
+    req["classify_result"]["risk_factors"] = []
+    req["classify_result"]["issues"] = [{"type": None, "branches": REUSE_BRANCHES}]
+    body = post(client, req)
+    assert body["verdict"] == "판단 불가"
+    text = " ".join([*body["warnings"], *body["missing"], *(b["condition"] for b in body["branches"])])
+    assert "collect_use" not in text and "수집 목적 내 이용" in text
+    assert any(b["condition"].startswith("당초 수집 목적과의 관련성: 당초 목적에 포함") for b in body["branches"])

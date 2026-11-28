@@ -92,6 +92,7 @@ ACTION_TEMPLATES: dict[str, list[ActionTemplate]] = {
         ActionTemplate("{sub_vendor}의 데이터 보관·처리 위치(국내/해외) 확인", (PIPA_28_8,)),
     ],
     # ---- AI 학습 ----
+    "ai_training.not_used": [],
     "ai_training.allowed": [],
     "ai_training.prohibited": [
         ActionTemplate("{sub_vendor}가 당사 고객 정보를 모델 학습에 쓰지 않도록 계약·설정으로 차단", (PIPA_18_1, PIPA_26_1)),
