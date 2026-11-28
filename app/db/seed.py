@@ -9,6 +9,15 @@
 | A고객센터 | 허용 | 허용 | 국내 (알파AI) | 가능 (처리방침 갱신) |
 | B고객센터 | 사전 서면 동의 | 불가 | 국내 (베타AI, 미등록) | 조건부 가능 (서면 동의 회신) |
 | C고객센터 | 허용 | 불가 | 해외 (감마AI) | 불가 (국내 보관 재협의) |
+
+시장 조사에서 추가한 수탁사 (재위탁 없이 쟁점 하나씩을 따로 본다):
+
+| 업체 | 특징 | 볼 수 있는 판정 |
+| --- | --- | --- |
+| H클라우드 | 해외 보관, 계약상 국외 이전 허용 | 국외 이전: 조건부 가능 (고지·보호조치) |
+| I인증 | 본인확인, 재위탁 금지 | 재위탁: 불가 |
+| J추천 | 계약상 AI 학습 허용 | AI 학습: 조건부 가능 (다른 업체는 불가) |
+| K배송연동 | 등록됐지만 처리방침 미공개 | 위탁: 조건부 가능 (처리방침 개정) |
 """
 from __future__ import annotations
 
@@ -86,6 +95,42 @@ VENDORS: list[dict] = [
         "contract": None,
         "subcontractors": [],
     },
+    # ---- 시장 조사(국내 커머스 처리방침의 위탁 현황표)에서 자주 보이는 범주 ----
+    {
+        # 서버가 해외 리전: 재위탁 없이 위탁 단계에서 바로 국외 이전이 걸린다 (계약상 허용 → 고지·보호조치 조건)
+        "name": "H클라우드",
+        "service": "클라우드 인프라",
+        "data_items": ["이름", "연락처", "주소", "주문 정보"],
+        "storage_location": "해외",
+        "contract": {"re_entrustment": "사전 서면 동의", "overseas_transfer_allowed": True, "ai_training_allowed": False, "clause_ref": "제14조"},
+        "subcontractors": [],
+    },
+    {
+        "name": "I인증",
+        "service": "본인확인",
+        "data_items": ["이름", "생년월일", "연락처", "본인확인값(CI/DI)"],
+        "storage_location": "국내",
+        "contract": {"re_entrustment": "금지", "overseas_transfer_allowed": False, "ai_training_allowed": False, "clause_ref": "제7조"},
+        "subcontractors": [],
+    },
+    {
+        # 계약상 AI 학습 허용: 재위탁 없이 AI 학습 쟁점만 따로 볼 수 있다
+        "name": "J추천",
+        "service": "상품 추천·리뷰 분석",
+        "data_items": ["주문 정보", "리뷰 내용", "접속 로그"],
+        "storage_location": "국내",
+        "contract": {"re_entrustment": "금지", "overseas_transfer_allowed": False, "ai_training_allowed": True, "clause_ref": "제11조"},
+        "subcontractors": [],
+    },
+    {
+        # 최근 계약한 업체: 위탁 현황에는 등록됐지만 처리방침 개정 전이라 아직 공개되지 않았다
+        "name": "K배송연동",
+        "service": "배송 추적 연동",
+        "data_items": ["이름", "연락처", "주소"],
+        "storage_location": "국내",
+        "contract": {"re_entrustment": "사전 서면 동의", "overseas_transfer_allowed": False, "ai_training_allowed": False, "clause_ref": "제10조"},
+        "subcontractors": [],
+    },
 ]
 
 PARTNERS: list[dict] = [
@@ -102,6 +147,10 @@ POLICY_DISCLOSURES: list[dict] = [
     {"entity_name": "D문자", "role": "수탁자", "description": "주문·배송 알림 및 마케팅 문자 발송", "items": ["연락처"], "revised_at": date(2025, 3, 15)},
     {"entity_name": "E택배", "role": "수탁자", "description": "상품 배송", "items": ["이름", "연락처", "주소"], "revised_at": date(2025, 3, 15)},
     {"entity_name": "F결제", "role": "수탁자", "description": "결제 처리 및 환불", "items": ["이름", "결제 정보"], "revised_at": date(2025, 3, 15)},
+    {"entity_name": "H클라우드", "role": "수탁자", "description": "서비스 운영 서버·데이터 보관 (해외 리전)", "items": ["이름", "연락처", "주소", "주문 정보"], "revised_at": date(2025, 3, 15)},
+    {"entity_name": "I인증", "role": "수탁자", "description": "회원 본인확인·휴대폰 인증", "items": ["이름", "생년월일", "연락처", "본인확인값(CI/DI)"], "revised_at": date(2025, 3, 15)},
+    {"entity_name": "J추천", "role": "수탁자", "description": "상품 추천 및 리뷰 분석", "items": ["주문 정보", "리뷰 내용", "접속 로그"], "revised_at": date(2025, 3, 15)},
+    # K배송연동은 등록 수탁사지만 아직 처리방침에 공개되지 않았다
     {"entity_name": "판매자X", "role": "제공받는 자", "description": "주문 상품 배송·교환", "items": ["이름", "연락처", "배송지 주소"], "revised_at": date(2025, 3, 15)},
     {"entity_name": "판매자Y", "role": "제공받는 자", "description": "주문 상품 배송·교환, A/S 안내", "items": ["이름", "연락처", "배송지 주소"], "revised_at": date(2025, 3, 15)},
 ]

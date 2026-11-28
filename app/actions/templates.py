@@ -94,6 +94,10 @@ ACTION_TEMPLATES: dict[str, list[ActionTemplate]] = {
     # ---- AI 학습 ----
     "ai_training.not_used": [],
     "ai_training.allowed": [],
+    # 학습에 쓰고 계약도 허용한 경우: 진행하되 범위를 계약에 못 박는다
+    "ai_training.conditional": [
+        ActionTemplate("AI 학습에 쓰는 정보의 범위와 가명처리 여부를 {vendor}와의 계약에 명시", (PIPA_26_1,)),
+    ],
     "ai_training.prohibited": [
         ActionTemplate("{sub_vendor}가 당사 고객 정보를 모델 학습에 쓰지 않도록 계약·설정으로 차단", (PIPA_18_1, PIPA_26_1)),
     ],

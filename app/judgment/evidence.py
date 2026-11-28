@@ -48,6 +48,7 @@ CONDITION_EVIDENCE: dict[str, list[str]] = {
     "ai_training.prohibited": [PIPA_18_1, PIPA_26_1],
     "ai_training.not_used": [PIPA_26_1],  # 학습에 안 씀: 위탁 문서의 목적 외 처리 금지로 충분
     "ai_training.allowed": [PIPA_15_1, PIPA_26_1],
+    "ai_training.conditional": [PIPA_15_1, PIPA_26_1],
     "ai_training.unknown": [PIPA_18_1],
     # 광고성 정보
     "marketing.all_consented": [ICNA_50_1],

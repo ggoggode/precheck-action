@@ -285,7 +285,7 @@ def rule_ai_training(inp: RuleInput) -> RuleOutcome:
         ]
         return out
     if allowed is True:
-        out.verdict, out.condition_key = Verdict.CONDITIONAL, "ai_training.allowed"
+        out.verdict, out.condition_key = Verdict.CONDITIONAL, "ai_training.conditional"
         out.reason = "계약상 AI 학습이 허용되지만 학습 범위·가명처리 여부를 계약에 명시해야 한다."
     else:
         out.verdict, out.condition_key = Verdict.IMPOSSIBLE, "ai_training.prohibited"

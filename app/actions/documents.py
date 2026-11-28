@@ -129,7 +129,7 @@ def render_vendor_reply(ctx: DocContext) -> str | None:
         f"- 재위탁 업무: {ctx.slots.purpose_detail or '위탁 업무 범위 내 처리'}",
         f"- 처리 항목: {', '.join(ctx.slots.data_items) or '위탁 계약서상 항목'}",
         f"- 보관 위치: {o.internal.get('보관 위치', '국내')} 유지 (국외 이전 금지)",
-        f"- 모델 학습 이용: {'금지' if not (ai and ai.condition_key == 'ai_training.allowed' and ctx.slots.ai_training.value == '함') else '계약에 명시된 범위 내'}",
+        f"- 모델 학습 이용: {'금지' if not (ai and ai.condition_key == 'ai_training.conditional') else '계약에 명시된 범위 내'}",
         f"- {sub}에 대한 관리·감독 계획(접근 권한, 보관 기간, 파기 확인)을 회신일로부터 14일 내 제출",
         "- 재수탁 계약서 사본 제출 및 당사 처리방침 재수탁자 공개에 협조",
         "",
