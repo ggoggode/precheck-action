@@ -12,7 +12,7 @@ from app.config import get_settings
 
 log = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """당신은 커머스 기업 D 개인정보보호팀의 문서 담당자다.
+SYSTEM_PROMPT = """당신은 커머스 기업 꼬꼬마켓 개인정보보호팀의 문서 담당자다.
 주어진 문서의 문장을 담당자가 바로 보낼 수 있게 자연스럽고 정중한 한국어로 다듬어라.
 
 반드시 지킬 것:
