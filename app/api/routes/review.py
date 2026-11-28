@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.contract_adapter import review as run_review
+from app.api.deps import current_principal
+from app.auth import Principal
 from app.db import get_session
 from app.history import save_log
 from app.schemas import JudgeResponse
@@ -23,8 +25,9 @@ def review(
     req: ReviewRequest,
     save: bool = Query(default=True, description="판정 이력 저장 여부"),
     db: Session = Depends(get_session),
+    principal: Principal = Depends(current_principal),
 ):
     internal_req, res = run_review(db, req)
     if save:
-        save_log(db, internal_req, res)
+        save_log(db, internal_req, res, created_by=principal.id)
     return res

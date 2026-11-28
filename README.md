@@ -106,6 +106,27 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 - [ ] (1번) `risk_factors` 코드 전체 목록 (`RISK_CODES`는 임시)
 - [ ] (1번) `article_key` 표기 규칙: '제28조의8', 정보통신망법 접두어, 근거 단위(조/항/호)
 
+## 로그인·권한 (`/auth`, `/admin`)
+
+| 사번 | 이름 | 부서 | 역할 |
+| --- | --- | --- | --- |
+| KK0001 | 최관리 | 정보시스템팀 | 관리자 (admin) |
+| KK1001 | 김보안 | 개인정보보호팀 | 담당자 (manager) |
+| KK1002 | 이영희 | 개인정보보호팀 | 담당자 (manager) |
+
+- 비밀번호는 모두 `SEED_PASSWORD`. `python -m app.db.seed`가 만든다 (비밀번호는 PBKDF2 해시로만 저장)
+- `POST /auth/login` (사번·비밀번호) → httpOnly 쿠키 `kk_session` 발급, `GET /auth/me`, `POST /auth/logout`
+- 쿠키 토큰은 `AUTH_SECRET`으로 서명한다. session도 같은 키로 확인한다
+- session → action 호출은 `X-Service-Token`(= `SERVICE_TOKEN`)으로, 검토를 요청한 사람의 사번은 `X-Actor-Id`로 보낸다 (이력의 `created_by`)
+- 비활성화한 계정은 이미 받은 쿠키로도 바로 막힌다
+
+| API | 로그인 안 함 | 담당자 | 관리자 | 서버(session) |
+| --- | --- | --- | --- | --- |
+| `/review`, `/history`, `/reviews`, `/stats`, `/internal/*`, `/tools/*` | 401 | 가능 | 가능 | 가능 |
+| `/admin/users` (계정 목록·추가·변경·비밀번호 초기화) | 401 | 403 | 가능 | 403 |
+
+관리자는 자기 계정을 막거나 담당자로 바꿀 수 없고, 사용 중인 관리자가 한 명은 남아야 한다.
+
 ## 담당자 처리 기록 (`/reviews`)
 
 검토 한 건(세션)에 담당자가 남기는 처리 상태·최종 판정, 요청자, 메모를 저장한다. 판정 이력과는 `session_id`로 묶이고, 판정 이력이 아직 없는 세션(되묻기 중)에도 남길 수 있다.
@@ -133,6 +154,11 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 | `INTERNAL_ENABLED` | `true` | 사내 현황 연동 on/off (요청별 `internal_enabled`로 재정의 가능) |
 | `LLM_POLISH_ENABLED` | `false` | 문서 문장 LLM 다듬기. `pip install -e ".[llm]"` + Anthropic 자격 증명 필요 |
 | `LLM_MODEL` | `claude-opus-5-5` | 다듬기 모델 |
+| `AUTH_SECRET` | 개발용 값 | 로그인 토큰 서명 키. session과 같은 값. 배포 때 반드시 바꾼다 |
+| `SERVICE_TOKEN` | 개발용 값 | session이 action을 부를 때 쓰는 서버 토큰. session과 같은 값. 배포 때 반드시 바꾼다 |
+| `AUTH_COOKIE_SECURE` | `false` | HTTPS로 배포하면 `true` |
+| `AUTH_TOKEN_HOURS` | `12` | 로그인 유지 시간 |
+| `SEED_PASSWORD` | `kkokko1234!` | seed가 만드는 시연 계정 비밀번호 |
 
 ## 평가 (`python -m evals.run_eval`)
 

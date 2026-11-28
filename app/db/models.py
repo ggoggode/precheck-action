@@ -11,6 +11,7 @@
 | judgment_logs | 판정 이력 |
 | review_processes | 검토(세션)별 담당자 처리: 처리 상태, 최종 판정, 요청자 |
 | review_memos | 검토(세션)별 담당자 메모 |
+| users | 로그인 계정 (사번, 부서, 역할: 관리자 admin / 개인정보 담당자 manager) |
 """
 from __future__ import annotations
 
@@ -121,6 +122,7 @@ class JudgmentLog(Base):
     per_issue: Mapped[list] = mapped_column(JSON, default=list)
     response: Mapped[dict] = mapped_column(JSON, default=dict)
     internal_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, index=True, comment="검토를 요청한 사람의 사번")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
 
@@ -153,3 +155,17 @@ class ReviewMemo(Base):
     text: Mapped[str] = mapped_column(Text)
     tag: Mapped[str] = mapped_column(String(20), comment="확인 필요 / 승인 근거 / 참고")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    employee_no: Mapped[str] = mapped_column(String(20), unique=True, index=True, comment="사번 (로그인 아이디)")
+    name: Mapped[str] = mapped_column(String(50))
+    dept: Mapped[str] = mapped_column(String(50))
+    role: Mapped[str] = mapped_column(String(20), comment="admin(관리자) / manager(개인정보 담당자)")
+    password_hash: Mapped[str] = mapped_column(String(200))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+

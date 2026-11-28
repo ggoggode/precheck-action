@@ -5,11 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_principal
 from app.db import get_session
 from app.lookup import TOOL_DEFINITIONS, call_tool
 from app.lookup.mapping import ISSUE_LOOKUPS, LOOKUP_SPECS, RISK_LOOKUPS
 
-router = APIRouter(prefix="/tools", tags=["tools"])
+router = APIRouter(prefix="/tools", tags=["tools"], dependencies=[Depends(current_principal)])
 
 
 class ToolCall(BaseModel):
