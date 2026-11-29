@@ -114,6 +114,15 @@ def _resolve_args(spec: dict[str, Any], slots: Slots) -> Optional[dict[str, Any]
     return None
 
 
+def _run(ctx: InternalContext, recorder: LookupRecorder, slots: Slots, name: str) -> None:
+    spec = LOOKUP_SPECS[name]
+    args = _resolve_args(spec, slots)
+    if args is None:
+        ctx.skipped.append(name)
+        return
+    ctx.results[name] = recorder.call(spec["function"], **args)
+
+
 def run_lookups(
     db: Session, slots: Slots, classification: Classification, *, enabled: bool = True
 ) -> tuple[InternalContext, LookupRecorder]:
@@ -122,10 +131,15 @@ def run_lookups(
     if not enabled:
         return ctx, recorder
     for name in ctx.plan:
-        spec = LOOKUP_SPECS[name]
-        args = _resolve_args(spec, slots)
-        if args is None:
-            ctx.skipped.append(name)
-            continue
-        ctx.results[name] = recorder.call(spec["function"], **args)
+        _run(ctx, recorder, slots, name)
     return ctx, recorder
+
+
+def extend_lookups(ctx: InternalContext, recorder: LookupRecorder, slots: Slots, names: list[str]) -> None:
+    """처음 계획에 없던 조회를 마저 한다 (이미 한 조회는 다시 하지 않는다)."""
+    for name in names:
+        if name in ctx.plan:
+            continue
+        ctx.plan.append(name)
+        if ctx.enabled:
+            _run(ctx, recorder, slots, name)
