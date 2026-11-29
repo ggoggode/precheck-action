@@ -124,6 +124,8 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 | --- | --- | --- | --- | --- |
 | `/review`, `/history`, `/reviews`, `/stats`, `/internal/*`, `/tools/*` | 401 | 가능 | 가능 | 가능 |
 | `/admin/users` (계정 목록·추가·변경·비밀번호 초기화) | 401 | 403 | 가능 | 403 |
+| `/internal/vendors` 추가·수정, 재수탁사 추가·수정·삭제 | 401 | 가능 | 가능 | 403 |
+| `/internal/changes` (사내 현황 변경 이력) | 401 | 403 | 가능 | 403 |
 
 관리자는 자기 계정을 막거나 담당자로 바꿀 수 없고, 사용 중인 관리자가 한 명은 남아야 한다.
 
@@ -144,6 +146,27 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 - `tag`: `확인 필요` / `승인 근거` / `참고`.
 - `GET /history`의 각 기록에 `process_status`, `final_verdict`, `requester`가 함께 나온다. `?status=`(여러 번 가능), `?q=`(질문·요청자·상대 업체), `?offset=`으로 거르고 넘긴다.
 - 로컬 SQLite는 서버를 다시 켜면 새 테이블이 만들어진다. PostgreSQL은 `alembic upgrade head`.
+
+## 사내 현황 관리 (`/internal` 수정, `/internal/changes`)
+
+수탁사, 위탁 계약 조건, 재수탁사, 처리방침 공개 여부를 화면에서 고친다. 판정은 요청마다 이 값을 다시 읽으므로 고치면 다음 검토부터 반영된다.
+
+| API | 내용 |
+| --- | --- |
+| `GET /internal/vendors` | 수탁사 목록. 계약 조건, `data_items`, `clause_ref`, `disclosed`, `subcontractor_details` 포함 |
+| `POST /internal/vendors` | 추가 `{name, service, data_items, storage_location, status, contract, disclosed}` |
+| `PATCH /internal/vendors/{name}` | 보낸 값만 변경 `{service, data_items, storage_location, status, contract, disclosed}` |
+| `POST /internal/vendors/{name}/subcontractors` | 재수탁사 추가 `{name, service, storage_location, consented_at, disclosed}` |
+| `PATCH` / `DELETE /internal/vendors/{name}/subcontractors/{sub_name}` | 재수탁사 변경 / 삭제 |
+| `GET /internal/changes` | 변경 이력, 최신순 (관리자). `?vendor=`, `?limit=`, `?offset=` |
+
+- `contract`: `{re_entrustment, overseas_transfer_allowed, ai_training_allowed, clause_ref}` 전체를 보낸다. `re_entrustment`는 `허용` / `사전 서면 동의` / `금지`.
+- `storage_location`: `국내` / `해외`. `status`: `등록` / `미등록` / `종료`.
+- 수탁사 이름은 바꿀 수 없고 수탁사는 지우지 않는다 (판정 이력이 이름으로 기억한다). 거래가 끝나면 `종료`로 바꾼다.
+- 이름은 공백·대소문자를 무시하고 겹치면 409. `등록` 상태인데 계약 조건이 없으면 400.
+- `disclosed`는 처리방침에 그 이름이 공개됐는지다. 업체 이름에 붙으므로 같은 재수탁사를 쓰는 수탁사끼리 함께 바뀐다.
+- 변경 이력은 바뀐 항목만 `[{field, before, after}]`로 남는다. 같은 값으로 저장하면 남지 않는다. 시드를 다시 넣어도 이력은 지워지지 않는다.
+- 입점 판매자와 동의 현황은 아직 조회만 된다.
 
 ## 설정 (.env)
 

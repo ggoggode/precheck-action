@@ -12,6 +12,7 @@
 | review_processes | 검토(세션)별 담당자 처리: 처리 상태, 최종 판정, 요청자 |
 | review_memos | 검토(세션)별 담당자 메모 |
 | users | 로그인 계정 (사번, 부서, 역할: 관리자 admin / 개인정보 담당자 manager) |
+| internal_changes | 사내 현황 변경 이력 (누가 언제 무엇을 어떤 값에서 어떤 값으로) |
 """
 from __future__ import annotations
 
@@ -169,3 +170,22 @@ class User(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
+
+class InternalChange(Base):
+    """사내 현황(수탁사·계약 조건·재수탁사·처리방침 공개)을 누가 언제 어떻게 바꿨는지.
+
+    계약 조건이 바뀌면 판정이 달라지므로, 바꾼 사람과 바꾸기 전·후 값을 지우지 않고 남긴다.
+    대상은 이름으로 적는다. 대상이 삭제돼도 이력은 남아야 해서 다른 테이블을 참조하지 않는다.
+    """
+
+    __tablename__ = "internal_changes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    target_type: Mapped[str] = mapped_column(String(20), comment="수탁사 / 재수탁사")
+    target_name: Mapped[str] = mapped_column(String(100), index=True, comment="바뀐 대상의 이름")
+    vendor_name: Mapped[str] = mapped_column(String(100), index=True, comment="대상이 속한 수탁사 (수탁사면 자기 이름)")
+    action: Mapped[str] = mapped_column(String(10), comment="추가 / 수정 / 삭제")
+    changes: Mapped[list] = mapped_column(JSON, default=list, comment="[{field, before, after}] 바뀐 항목만")
+    actor_id: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, index=True, comment="바꾼 사람의 사번")
+    actor_name: Mapped[str] = mapped_column(String(50), default="", comment="바꾼 당시의 이름")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)

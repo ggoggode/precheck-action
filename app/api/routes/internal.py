@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_principal
 from app.db import get_session
 from app.db.models import Consent, Partner, Vendor
+from app.internal_manage import vendor_row
 from app.lookup.functions import (
     check_policy_disclosure,
     get_consent_status,
@@ -26,21 +27,9 @@ def _or_404(result):
     return dict(result)
 
 
-@router.get("/vendors", summary="수탁사 목록")
+@router.get("/vendors", summary="수탁사 목록 (계약 조건, 처리방침 공개 여부, 재수탁사 포함)")
 def vendors(db: Session = Depends(get_session)) -> list[dict]:
-    return [
-        {
-            "name": v.name,
-            "service": v.service,
-            "status": v.status,
-            "storage_location": v.storage_location,
-            "re_entrustment": v.contract.re_entrustment if v.contract else None,
-            "overseas_transfer_allowed": v.contract.overseas_transfer_allowed if v.contract else None,
-            "ai_training_allowed": v.contract.ai_training_allowed if v.contract else None,
-            "subcontractors": [s.name for s in v.subcontractors],
-        }
-        for v in db.scalars(select(Vendor).order_by(Vendor.name)).all()
-    ]
+    return [vendor_row(db, v) for v in db.scalars(select(Vendor).order_by(Vendor.name)).all()]
 
 
 @router.get("/vendors/{name}", summary="수탁사 상세")
