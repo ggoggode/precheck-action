@@ -13,7 +13,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.lookup import InternalContext, LookupRecorder, run_lookups
+from app.lookup import ISSUE_LOOKUPS, InternalContext, LookupRecorder, extend_lookups, run_lookups
 from app.schemas import (
     AiTraining,
     Branch,
@@ -84,6 +84,11 @@ def _derived_issues(req: JudgeRequest, ctx: InternalContext) -> list[Issue]:
         ai_risk = any(r.value in ("AI 활용", "AI 학습") for r in req.classification.risk_factors)
         if Issue.AI_TRAINING not in issues and (req.slots.ai_training != AiTraining.UNKNOWN or ai_risk):
             extra.append(Issue.AI_TRAINING)
+    # 등록된 수탁사가 맡은 정보로 AI 학습을 하겠다면, 자기 목적 이용(제3자 제공)으로 보더라도
+    # 위탁 계약의 AI 학습 조항을 함께 확인한다 (계약이 금지하면 어느 경로든 할 수 없다)
+    elif (Issue.THIRD_PARTY in issues and Issue.AI_TRAINING not in issues
+          and req.slots.ai_training == AiTraining.YES and ctx.found("vendor")):
+        extra.append(Issue.AI_TRAINING)
     return extra
 
 
@@ -106,7 +111,13 @@ def evaluate(db: Session, req: JudgeRequest) -> Evaluation:
 
     # 3) 쟁점별 룰
     outcomes: list[RuleOutcome] = []
-    issues = list(req.classification.issues) + _derived_issues(req, ctx)
+    if Issue.THIRD_PARTY in req.classification.issues and req.slots.ai_training == AiTraining.YES:
+        # 상대가 등록된 수탁사인지 알아야 위탁 계약의 AI 학습 조항을 볼 수 있다
+        extend_lookups(ctx, recorder, req.slots, ["vendor"])
+    derived = _derived_issues(req, ctx)
+    # 나중에 더한 쟁점이 쓰는 조회 (예: AI 학습 → 계약 조건)
+    extend_lookups(ctx, recorder, req.slots, [n for issue in derived for n in ISSUE_LOOKUPS.get(issue, [])])
+    issues = list(req.classification.issues) + derived
     for issue in issues:
         rule = RULES.get(issue)
         if rule is None:
