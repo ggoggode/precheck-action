@@ -2,8 +2,8 @@
 
 | 누가 | 할 수 있는 것 |
 | --- | --- |
-| 담당자, 관리자 (로그인한 사람) | 수탁사 추가·수정, 재수탁사 추가·수정·삭제 |
-| 관리자 | 위에 더해 변경 이력 조회 |
+| 관리자 | 수탁사 추가·수정, 재수탁사 추가·수정·삭제, 변경 이력 조회 |
+| 담당자 | 못 고친다 (403). 조회만 한다 |
 | 다른 서버(X-Service-Token) | 못 고친다 (403). 누가 바꿨는지 남겨야 한다 |
 
 조회(GET /internal/vendors 등)는 routes/internal.py에 있다.
@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app import internal_manage as manage
-from app.api.deps import require_admin, require_user
+from app.api.deps import require_admin
 from app.auth import Principal
 from app.db import get_session
 
@@ -151,7 +151,7 @@ def _run(fn, *args, **kwargs):
 
 
 @router.post("/vendors", status_code=201, summary="수탁사 추가")
-def create_vendor(body: VendorCreate, db: Session = Depends(get_session), me: Principal = Depends(require_user)) -> dict:
+def create_vendor(body: VendorCreate, db: Session = Depends(get_session), me: Principal = Depends(require_admin)) -> dict:
     vendor = _run(
         manage.create_vendor, db, me,
         name=body.name, service=body.service, data_items=body.data_items, storage_location=body.storage_location,
@@ -161,12 +161,12 @@ def create_vendor(body: VendorCreate, db: Session = Depends(get_session), me: Pr
 
 
 @router.patch("/vendors/{name}", summary="수탁사·계약 조건·처리방침 공개 여부 변경")
-def update_vendor(name: str, body: VendorUpdate, db: Session = Depends(get_session), me: Principal = Depends(require_user)) -> dict:
+def update_vendor(name: str, body: VendorUpdate, db: Session = Depends(get_session), me: Principal = Depends(require_admin)) -> dict:
     return manage.vendor_row(db, _run(manage.update_vendor, db, me, name, _sent(body)))
 
 
 @router.post("/vendors/{name}/subcontractors", status_code=201, summary="재수탁사 추가")
-def add_subcontractor(name: str, body: SubCreate, db: Session = Depends(get_session), me: Principal = Depends(require_user)) -> dict:
+def add_subcontractor(name: str, body: SubCreate, db: Session = Depends(get_session), me: Principal = Depends(require_admin)) -> dict:
     vendor = _run(
         manage.add_subcontractor, db, me, name,
         name=body.name, service=body.service, storage_location=body.storage_location, consented_at=body.consented_at, disclosed=body.disclosed,
@@ -176,13 +176,13 @@ def add_subcontractor(name: str, body: SubCreate, db: Session = Depends(get_sess
 
 @router.patch("/vendors/{name}/subcontractors/{sub_name}", summary="재수탁사 변경")
 def update_subcontractor(name: str, sub_name: str, body: SubUpdate, db: Session = Depends(get_session),
-                         me: Principal = Depends(require_user)) -> dict:
+                         me: Principal = Depends(require_admin)) -> dict:
     change = _sent(body, nullable=("consented_at",))
     return manage.vendor_row(db, _run(manage.update_subcontractor, db, me, name, sub_name, change))
 
 
 @router.delete("/vendors/{name}/subcontractors/{sub_name}", status_code=204, summary="재수탁사 삭제")
-def remove_subcontractor(name: str, sub_name: str, db: Session = Depends(get_session), me: Principal = Depends(require_user)):
+def remove_subcontractor(name: str, sub_name: str, db: Session = Depends(get_session), me: Principal = Depends(require_admin)):
     _run(manage.remove_subcontractor, db, me, name, sub_name)
     return Response(status_code=204)
 
