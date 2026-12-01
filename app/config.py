@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     service_token: str = "dev-only-service-token-change-me"
     # seed가 만드는 시연 계정의 비밀번호
     seed_password: str = "kkokko1234!"
+    # 법령 최신화를 맡기는 지식베이스(kb) 서버 주소
+    kb_url: str = "http://localhost:8000"
+    kb_timeout_seconds: float = 10.0
 
     @property
     def cors_origins(self) -> list[str]:

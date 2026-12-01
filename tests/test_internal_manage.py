@@ -125,8 +125,8 @@ WRITES = [
 
 
 @pytest.mark.parametrize("method,path,body", WRITES)
-@pytest.mark.parametrize("who,allowed", [("anon", 401), ("service", 403), ("manager", None), ("admin", None)])
-def test_only_signed_in_people_can_edit(world, method, path, body, who, allowed):
+@pytest.mark.parametrize("who,allowed", [("anon", 401), ("service", 403), ("manager", 403), ("admin", None)])
+def test_only_admin_can_edit(world, method, path, body, who, allowed):
     c = world.client(who)
     r = getattr(c, method)(path, json=body) if body is not None else getattr(c, method)(path)
     if allowed is None:
@@ -164,7 +164,7 @@ def test_vendor_list_keeps_old_fields_and_adds_details(world):
 @pytest.mark.parametrize("name", NAMES)
 def test_judgment_follows_every_contract_combination(world, name):
     """모든 수탁사 × 재위탁 3종 × 국외 이전 2종 × AI 학습 2종. 계약이 없던 업체는 계약이 새로 생긴다."""
-    c = world.client("manager")
+    c = world.client("admin")
     for re_entrustment, overseas, ai in product(RE_ENTRUSTMENT_VALUES, (True, False), (True, False)):
         contract = {"re_entrustment": re_entrustment, "overseas_transfer_allowed": overseas, "ai_training_allowed": ai, "clause_ref": "제3조"}
         r = c.patch(f"/internal/vendors/{name}", json={"contract": contract, "storage_location": "해외"})
@@ -195,7 +195,7 @@ def test_judgment_follows_storage_status_and_disclosure(world, name):
 
 
 def test_disclosure_toggle_does_not_duplicate_rows(world):
-    c = world.client("manager")
+    c = world.client("admin")
     for _ in range(3):
         assert c.patch("/internal/vendors/K배송연동", json={"disclosed": True}).json()["disclosed"] is True
     with world.db() as db:
@@ -206,7 +206,7 @@ def test_disclosure_toggle_does_not_duplicate_rows(world):
 
 # ---------- 지키는 규칙 ----------
 def test_registered_vendor_needs_contract(world):
-    c = world.client("manager")
+    c = world.client("admin")
     # 계약이 없는 업체는 등록으로 바꿀 수 없다. 계약 조건을 함께 보내면 된다
     assert c.patch("/internal/vendors/G신규문자", json={"status": "등록"}).status_code == 400
     assert _vendor(c, "G신규문자")["status"] == "미등록" and _changes(world) == []
@@ -220,14 +220,14 @@ def test_registered_vendor_needs_contract(world):
 
 @pytest.mark.parametrize("name", ["B고객센터", "b고객센터", " B 고객센터 ", "B고객 센터"])
 def test_vendor_name_is_unique_ignoring_space_and_case(world, name):
-    c = world.client("manager")
+    c = world.client("admin")
     r = c.post("/internal/vendors", json={"name": name, "service": "고객센터", "storage_location": "국내", "contract": CONTRACT})
     assert r.status_code == 409
     assert len(c.get("/internal/vendors").json()) == len(NAMES)
 
 
 def test_vendor_name_cannot_be_changed(world):
-    c = world.client("manager")
+    c = world.client("admin")
     assert c.patch("/internal/vendors/B고객센터", json={"name": "Z고객센터", "service": "고객 상담"}).status_code == 200
     names = {v["name"] for v in c.get("/internal/vendors").json()}
     assert "B고객센터" in names and "Z고객센터" not in names
@@ -247,14 +247,14 @@ def test_vendor_name_cannot_be_changed(world):
     ],
 )
 def test_bad_values_are_rejected_and_change_nothing(world, body):
-    c = world.client("manager")
+    c = world.client("admin")
     before = _vendor(c, "B고객센터")
     assert c.patch("/internal/vendors/B고객센터", json=body).status_code == 422
     assert _vendor(c, "B고객센터") == before and _changes(world) == []
 
 
 def test_unknown_targets_are_404(world):
-    c = world.client("manager")
+    c = world.client("admin")
     assert c.patch("/internal/vendors/없는업체", json={"service": "x"}).status_code == 404
     assert c.post("/internal/vendors/없는업체/subcontractors", json={"name": "a", "service": "b", "storage_location": "국내"}).status_code == 404
     assert c.patch("/internal/vendors/B고객센터/subcontractors/없는AI", json={"service": "x"}).status_code == 404
@@ -263,7 +263,7 @@ def test_unknown_targets_are_404(world):
 
 
 def test_data_items_are_trimmed_and_deduplicated(world):
-    c = world.client("manager")
+    c = world.client("admin")
     r = c.patch("/internal/vendors/D문자", json={"data_items": [" 연락처 ", "이름", "", "연락처"]})
     assert r.json()["data_items"] == ["연락처", "이름"]
 
@@ -271,7 +271,7 @@ def test_data_items_are_trimmed_and_deduplicated(world):
 # ---------- 재수탁사 ----------
 def test_subcontractor_lifecycle_changes_judgment(world):
     """B고객센터에 재수탁사를 등록하고 보관 위치를 바꾸면 재위탁·국외 이전 판정이 따라온다."""
-    c = world.client("manager")
+    c = world.client("admin")
     base = "/internal/vendors/B고객센터/subcontractors"
     r = c.post(base, json={"name": "베타AI", "service": "상담 내용 AI 요약", "storage_location": "국내", "consented_at": "2026-11-20", "disclosed": True})
     assert r.status_code == 201
@@ -304,7 +304,7 @@ def test_subcontractor_lifecycle_changes_judgment(world):
 
 def test_removing_shared_subcontractor_keeps_its_disclosure(world):
     """같은 재수탁사를 쓰는 수탁사가 남아 있으면 처리방침 공개는 지우지 않는다."""
-    c = world.client("manager")
+    c = world.client("admin")
     body = {"name": "알파AI", "service": "요약", "storage_location": "국내"}
     assert c.post("/internal/vendors/B고객센터/subcontractors", json=body).status_code == 201
     assert c.delete("/internal/vendors/B고객센터/subcontractors/알파AI").status_code == 204
@@ -335,19 +335,19 @@ FIELD_CHANGES = [
 
 @pytest.mark.parametrize("body,expected", FIELD_CHANGES)
 def test_history_records_exactly_what_changed(world, body, expected):
-    c = world.client("manager")
+    c = world.client("admin")
     assert c.patch("/internal/vendors/B고객센터", json=body).status_code == 200
     rows = _changes(world)
     assert len(rows) == 1
     row = rows[0]
     assert (row.target_type, row.target_name, row.vendor_name, row.action) == ("수탁사", "B고객센터", "B고객센터", "수정")
-    assert (row.actor_id, row.actor_name) == (MANAGER, "김보안")
+    assert (row.actor_id, row.actor_name) == (ADMIN, "최관리")
     assert {item["field"]: (item["before"], item["after"]) for item in row.changes} == expected
 
 
 @pytest.mark.parametrize("name", WITH_CONTRACT)
 def test_saving_same_values_leaves_no_history(world, name):
-    c = world.client("manager")
+    c = world.client("admin")
     row = _vendor(c, name)
     body = {
         "service": row["service"], "data_items": row["data_items"], "storage_location": row["storage_location"], "status": row["status"],

@@ -3,7 +3,7 @@
 - 브라우저: 로그인 때 받은 쿠키(AUTH_COOKIE_NAME)의 서명 토큰으로 사용자를 찾는다.
 - 다른 서버(session): X-Service-Token 헤더로 들어오고, 대신 요청한 사람의 사번은 X-Actor-Id로 받는다.
 - 로그인하지 않았으면 401, 관리자 전용 API(계정 관리)를 담당자가 부르면 403.
-- 사내 현황을 고치는 API는 로그인한 사람만 부른다 (다른 서버의 토큰으로는 403). 누가 바꿨는지 남겨야 하기 때문이다.
+- 사내 현황 수정·법령 최신화도 관리자만 부른다 (다른 서버의 토큰으로는 403). 누가 바꿨는지 남겨야 하기 때문이다.
 """
 from __future__ import annotations
 
@@ -41,12 +41,6 @@ def current_principal(request: Request, db: Session = Depends(get_session)) -> P
     if user is None or not user.active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="로그인이 필요합니다.")
     return user_principal(user)
-
-
-def require_user(principal: Principal = Depends(current_principal)) -> Principal:
-    if principal.kind != "user":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="로그인한 사용자만 쓸 수 있습니다.")
-    return principal
 
 
 def require_admin(principal: Principal = Depends(current_principal)) -> Principal:

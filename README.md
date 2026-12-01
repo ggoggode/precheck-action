@@ -124,7 +124,8 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 | --- | --- | --- | --- | --- |
 | `/review`, `/history`, `/reviews`, `/stats`, `/internal/*`, `/tools/*` | 401 | 가능 | 가능 | 가능 |
 | `/admin/users` (계정 목록·추가·변경·비밀번호 초기화) | 401 | 403 | 가능 | 403 |
-| `/internal/vendors` 추가·수정, 재수탁사 추가·수정·삭제 | 401 | 가능 | 가능 | 403 |
+| `/admin/laws/sync` (법령 최신화 시작·진행 상태, kb에 넘김) | 401 | 403 | 가능 | 403 |
+| `/internal/vendors` 추가·수정, 재수탁사 추가·수정·삭제 | 401 | 403 | 가능 | 403 |
 | `/internal/changes` (사내 현황 변경 이력) | 401 | 403 | 가능 | 403 |
 
 관리자는 자기 계정을 막거나 담당자로 바꿀 수 없고, 사용 중인 관리자가 한 명은 남아야 한다.
@@ -182,6 +183,7 @@ curl -X POST localhost:8000/judge -H "content-type: application/json" -d '{
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS로 배포하면 `true` |
 | `AUTH_TOKEN_HOURS` | `12` | 로그인 유지 시간 |
 | `SEED_PASSWORD` | `kkokko1234!` | seed가 만드는 시연 계정 비밀번호 |
+| `KB_URL` | `http://localhost:8000` | 법령 최신화를 맡기는 지식베이스(kb) 서버 주소 |
 
 ## 평가 (`python -m evals.run_eval`)
 
